@@ -23,7 +23,7 @@ export function hours(f) {
   return h.time.slice(from, from + 36).map((time, n) => {
     const i = from + n, x = {
       time, temp: h.temperature_2m[i], feels: h.apparent_temperature[i], chance: h.precipitation_probability[i] ?? 0,
-      mm: h.precipitation[i], gust: h.wind_gusts_10m[i], uv: h.uv_index[i] ?? 0, snow: h.snowfall?.[i] ?? 0, cape: h.cape?.[i] ?? 0, day: h.is_day[i],
+      mm: h.precipitation[i], gust: h.wind_gusts_10m[i], uv: h.uv_index[i] ?? 0, snow: h.snowfall?.[i] ?? 0, cape: h.cape?.[i] ?? 0, bulb: h.wet_bulb_temperature_2m?.[i] ?? h.temperature_2m[i], day: h.is_day[i],
       kind: kind(h.weather_code[i], h.wind_gusts_10m[i], h.is_day[i]),
     };
     return { ...x, wet: x.mm >= 0.1 && x.chance >= 40 };
@@ -77,6 +77,32 @@ const icy = (hs, i) => hs[i].temp <= 1 && hs.slice(Math.max(0, i - 6), i + 1).so
 const span = (list) => list.length ? `${clock(list[0].time)}${list.length > 1 ? ` to ${clock(list.at(-1).time)}` : ''}` : '';
 
 // A forecast must never say "go" while an official warning says "take care".
+// The start of the hour, UK time, written as the forecast writes it.
+const slot = (time) => `${new Date(time).toLocaleString('sv-SE', { timeZone: 'Europe/London' }).slice(0, 13).replace(' ', 'T')}:00`;
+// How often it really was wet, tested on 64 past dates: 30% to 80% if it is raining already, 25% to 65% if it still has to arrive.
+const odds = (share, already) => Math.round((already ? 25 + 55 * share : 20 + 45 * share) / 5) * 5;
+
+// Raises the next two hours when the radar sees rain coming that the forecast missed. Never lowers them: radar misses some too.
+export function addRadar(hs, soon) {
+  return hs.map((h) => {
+    const r = (soon ?? []).filter((s) => slot(s.time) === h.time).reduce((a, s) => (s.share > a.share ? s : a), { share: 0 });
+    if (r.share < 0.1) return h;
+    const chance = Math.max(h.chance, odds(r.share, soon[0].share >= 0.5)), mm = Math.max(h.mm, r.rate * r.share), wet = mm >= 0.1 && chance >= 40, snowy = wet && h.bulb <= 1;
+    return { ...h, chance, mm, wet, radar: true, snow: snowy ? Math.max(h.snow, mm * 0.7) : h.snow,
+      kind: !wet || ['storm', 'snow'].includes(h.kind) ? h.kind : snowy ? 'snow' : 'rain' };
+  });
+}
+
+export function radarSays(hs, soon) {
+  if (!soon) return 'Could not check what is coming.';
+  const what = (s) => { const b = (hs.find((h) => h.time === slot(s.time)) ?? hs[0]).bulb; return b <= 1 ? 'Snow' : b <= 2.5 ? 'Rain, sleet or snow' : 'Rain'; };
+  const at = (s) => new Date(s.time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+  if (soon[0].share >= 0.5) return `${what(soon[0])} here now.`;
+  const sure = soon.find((s) => s.share >= 0.5), maybe = soon.find((s) => s.share >= 0.25);
+  if (sure) return `${what(sure)} heading this way. It may arrive around ${at(sure)}.`;
+  return maybe ? `${what(maybe)} nearby. It might reach you around ${at(maybe)}.` : 'Nothing clearly heading this way in the next 2 hours.';
+}
+
 export function best(hs, warned = false) {
   const safe = (h) => !['storm', 'snow', 'fog'].includes(h.kind) && h.gust < 60 && !icy(hs, hs.indexOf(h));
   return [
@@ -110,7 +136,7 @@ export function risks(hs, warnings = [], seen = false) {
   };
   const snowing = (h) => h.snow > 0 || h.kind === 'snow', cm = day.reduce((a, h) => a + h.snow, 0), gust = Math.max(...day.map((h) => h.gust));
   return [
-    row('Snow', 'snow', cm >= 1 ? day.find(snowing) : undefined, day.find((h) => snowing(h) || (h.wet && h.temp <= 1)), cm >= 0.5 ? `, about ${Math.round(cm)} cm` : ''),
+    row('Snow', 'snow', cm >= 1 ? day.find(snowing) : day.find((h) => h.radar && snowing(h) && h.chance >= 60), day.find((h) => snowing(h) || (h.wet && h.bulb <= 1.5)), cm >= 0.5 ? `, about ${Math.round(cm)} cm` : ''),
     row('Thunderstorms', 'thunder', day.find((h) => h.kind === 'storm' && h.chance >= 50), day.find(stormy)),
     row('Strong wind', 'wind', day.find((h) => h.gust >= 80), day.find((h) => h.gust >= 60), `, gusts to ${mph(gust)} mph`),
   ];

@@ -49,6 +49,13 @@ export async function list() {
   return found.slice(-5);
 }
 
+export async function rates(key) {
+  const [{ File }, file] = await Promise.all([import('./hdf5.js'), ask(key).then((r) => r.arrayBuffer())]);
+  const data = new File(file, 'r').get('dataset1/data1/data');
+  if (data.shape[1] !== WIDE) throw new Error('Radar: the picture has a new size');
+  return data.value;
+}
+
 // Lightning seen from space by Europe's weather satellite, every 5 minutes. We ask for the whole map, so the town is never sent.
 const SKY = 'https://view.eumetsat.int/geoserver/mtg_fd/li_afa/wms?service=WMS&', FIVE = 5 * 60e3, CELL = 8;
 async function look(query, options) {
@@ -98,20 +105,17 @@ async function lightning(time, latest) {
 
 async function picture({ key, time }, place, latest) {
   const flashes = latest.then((l) => lightning(+time, l)).catch((e) => { console.warn(e); return null; });
-  const [{ File }, file] = await Promise.all([import('./hdf5.js'), ask(key).then((r) => r.arrayBuffer())]);
-  const data = new File(file, 'r').get('dataset1/data1/data');
-  if (data.shape[1] !== WIDE) throw new Error('Radar: the picture has a new size');
-  const rates = data.value, canvas = document.createElement('canvas'), { x, y, w, h } = CROP;
+  const rain = await rates(key), canvas = document.createElement('canvas'), { x, y, w, h } = CROP;
   canvas.width = w; canvas.height = h;
   const c = canvas.getContext('2d'), image = c.createImageData(w, h);
   const colours = new Map(STEPS.map((s) => [s, [1, 3, 5].map((i) => parseInt(s[2].slice(i, i + 2), 16))]));
   for (let i = 0; i < w * h; i++) {
-    const rate = rates[(y + (i / w | 0)) * WIDE + x + i % w], s = step(rate);
+    const rate = rain[(y + (i / w | 0)) * WIDE + x + i % w], s = step(rate);
     if (s) image.data.set([...colours.get(s), 255], i * 4);
     else if (rate < 0) image.data.set([90, 105, 115, 60], i * 4); // grey: not seen, so never shown as dry
   }
   c.putImageData(image, 0, 0);
-  return { time, canvas, flashes: await flashes, here: rainAt(rates, pixel(place.lat, place.lon)) };
+  return { time, canvas, flashes: await flashes, here: rainAt(rain, pixel(place.lat, place.lon)) };
 }
 
 const NEAREST = 50; // km across when zoomed right in

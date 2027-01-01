@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { agreement, best, bestTime, clock, headsUp, hours, kind, needs, risks, sentence, splitWarnings, sports } from './logic.js';
+import { addRadar, agreement, best, bestTime, clock, headsUp, hours, kind, needs, radarSays, risks, sentence, splitWarnings, sports } from './logic.js';
+import { heading, motion } from './soon.js';
 import { device } from './guide.js';
 import { CROP, keys, pixel, rainAt, zoom, bolts, nearby, newest, steps } from './radar.js';
 
@@ -103,6 +104,24 @@ assert.equal(zoom(view, 260, 1, 0, 0, 0.1, 0).x, 580);
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
 assert.deepEqual([device(MAC, 5), device('iPhone', 5), device('Linux; Android 15', 5), device('Windows NT 10.0', 10), device(MAC, 0)],
   ['iPhone or iPad', 'iPhone or iPad', 'Android', 'Windows', 'Windows']);
+// rain on its way: one band 80 km west, moving 20 km east every 30 minutes
+const band = (left) => { const r = new Float32Array(1725 * 2175); for (let y = 700; y < 1100; y++) r.fill(2, y * 1725 + left, y * 1725 + left + 30); return r; };
+const town = { x: 900, y: 900 }, move = motion(band(790), band(810), town);
+assert.ok(Math.abs(move.x - 20) < 2 && Math.abs(move.y) < 2, JSON.stringify(move));
+assert.deepEqual([0, 60, 120].map((m) => heading(band(810), town, move, m).share > 0.5), [false, false, true]);
+assert.deepEqual(motion(new Float32Array(1725 * 2175), new Float32Array(1725 * 2175), town), { x: 0, y: 0 });
+assert.equal(heading(new Float32Array(1725 * 2175).fill(-1), town, move, 0), null); // out of range is not dry
+// "now" is 9am in summer, so 8am UTC
+const coming = (from) => Array.from({ length: 9 }, (_, i) => ({ time: Date.UTC(2030, 5, 1, 8, i * 15), share: i * 15 >= from ? 0.9 : 0, rate: 1 }));
+const cold = make(() => ({ temp: 0 })), seen = addRadar(cold, coming(60));
+assert.deepEqual(seen.slice(0, 4).map((h) => h.chance), [0, 60, 60, 0]);
+assert.equal(risks(seen)[0][1], 'Likely from 10am, about 1 cm');
+assert.equal(radarSays(cold, coming(60)), 'Snow heading this way. It may arrive around 10:00.');
+assert.equal(addRadar(make(), coming(60))[1].kind, 'rain');
+assert.equal(radarSays(make(), coming(0)), 'Rain here now.');
+assert.equal(radarSays(make(), coming(999)), 'Nothing clearly heading this way in the next 2 hours.');
+assert.deepEqual(addRadar(cold, null), cold);
+
 // lightning
 assert.equal(newest('<Dimension name="time" default="2026-08-28T15:00:00Z" units="ISO8601">'), Date.UTC(2026, 7, 28, 15, 5));
 assert.throws(() => newest('<html>sorry</html>'));

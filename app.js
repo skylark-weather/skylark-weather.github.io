@@ -1,4 +1,4 @@
-import { KIND, agreement, best, clock, headsUp, hours, kind, mph, needs, risks, sentence, splitWarnings, sports } from './logic.js';
+import { KIND, addRadar, agreement, best, clock, headsUp, hours, kind, mph, needs, radarSays, risks, sentence, splitWarnings, sports } from './logic.js';
 
 const $ = (id) => document.getElementById(id), nav = document.querySelector('nav');
 const MODELS = ['ukmo_seamless', 'ecmwf_ifs025', 'icon_seamless', 'gfs_seamless'];
@@ -35,7 +35,7 @@ async function load() {
   const uk = place.country === 'GB';
   const [forecast, models, warnings, floods] = await Promise.all([
     maybe(get(api, { ...at, forecast_days: 7, current: 'temperature_2m,apparent_temperature,weather_code,wind_gusts_10m,is_day',
-      hourly: 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_gusts_10m,uv_index,snowfall,cape,is_day',
+      hourly: 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_gusts_10m,uv_index,snowfall,cape,wet_bulb_temperature_2m,is_day',
       daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset' })),
     maybe(get(api, { ...at, forecast_days: 7, models: MODELS.join(), daily: 'temperature_2m_max,precipitation_sum' })),
     uk ? maybe(get('warnings.json')) : null,
@@ -44,7 +44,23 @@ async function load() {
   if (mine !== turn) return; // another town was picked meanwhile
   data = { forecast, models, warnings, floods, uk, loaded: Date.now() };
   render();
+  if (!uk || !forecast) return;
+  const soon = await radarAhead(); // slower, so the page does not wait for it
+  if (mine !== turn) return;
+  data.soon = soon;
+  if (tab === 'today') render();
 }
+
+// What the radar sees coming, or null if it cannot tell.
+function radarAhead() {
+  return new Promise((done) => {
+    const w = new Worker('soon.js', { type: 'module' }), end = (v) => { clearTimeout(late); w.terminate(); done(v); }, late = setTimeout(() => end(null), 60e3);
+    w.onmessage = (e) => end(e.data);
+    w.onerror = () => end(null);
+    w.postMessage({ lat: place.lat, lon: place.lon });
+  });
+}
+const next = () => addRadar(hours(data.forecast), data.soon);
 
 // What we know about official warnings. "Could not check" must never look like "no warnings".
 function official() {
@@ -71,13 +87,14 @@ function banners(o) {
 }
 
 function today(o) {
-  const f = data.forecast, hs = hours(f), d = f.daily, c = f.current, k = kind(c.weather_code, c.wind_gusts_10m, c.is_day);
+  const f = data.forecast, hs = next(), d = f.daily, c = f.current, k = kind(c.weather_code, c.wind_gusts_10m, c.is_day);
   const sure = data.models && agreement(data.models.daily, MODELS, 0), unseen = ids(o).some((id) => !opened.includes(id));
   const note = ids(o).length && !unseen ? '<p class="small">There is an official warning here. These times do not allow for it.</p>' : '';
   return `${banners(o)}
 <section class="sky ${k}"><h1>${sentence(hs)}</h1>
 <div class="now"><div><span class="temp">${deg(c.temperature_2m)}</span><span>Feels like ${deg(c.apparent_temperature)}<br><span class="nowrap">High ${deg(d.temperature_2m_max[0])},</span> <span class="nowrap">low ${deg(d.temperature_2m_min[0])}</span></span></div>${svg(k)}</div>
-${sure ? `<p class="sure"><b>${sure.word}.</b> ${sure.why}</p>` : ''}</section>
+${sure ? `<p class="sure"><b>${sure.word}.</b> ${sure.why}</p>` : ''}
+${data.uk ? `<p class="sure" role="status"><b>Radar:</b> ${data.soon === undefined ? 'checking what is coming…' : radarSays(hs, data.soon)}</p>` : ''}</section>
 <section class="card"><h2>Next 24 hours</h2><div class="hours" tabindex="0" role="group" aria-label="Next 24 hours, swipe sideways">${hs.slice(0, 24).map((h, i) => `<div><span class="small">${i ? clock(h.time) : 'Now'}</span><span class="blue">${svg(h.kind)}</span><b>${deg(h.temp)}</b><span class="small">${h.chance}%<br>rain</span></div>`).join('')}</div></section>
 <section class="card"><h2>Risks in the next 24 hours</h2>${list(risks(hs, o.here, !unseen))}<p class="small">Our own estimate, not official warnings.</p></section>
 <div class="two"><section class="card"><h2>Do I need…</h2>${list(needs(hs))}</section><section class="card"><h2>Best time for…</h2>${list(best(hs, unseen))}${note}</section></div>
@@ -96,7 +113,7 @@ function week() {
 
 function warnings(o) {
   const box = (w) => `<div class="warn ${w.level}"><b>${esc(w.title)}</b>${esc(w.from)} to ${esc(w.to)}<br>${esc(w.regions.join(', '))}</div>`;
-  const link = (u, t) => `<a href="${u}">${t}</a>`, hints = data.forecast ? headsUp(hours(data.forecast)) : null;
+  const link = (u, t) => `<a href="${u}">${t}</a>`, hints = data.forecast ? headsUp(next()) : null;
   let top;
   if (!data.uk) top = '<section class="card"><p>We only have official warnings for the UK. Please check your own national weather service.</p></section>';
   else if (!o.fresh) top = `<section class="card stack"><h2>Could not check weather warnings</h2><p>There may be some in force. ${link(OFFICIAL, 'See the Met Office list')}.</p></section>`;

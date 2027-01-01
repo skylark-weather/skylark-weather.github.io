@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { agreement, best, bestTime, clock, headsUp, hours, kind, needs, sentence, splitWarnings } from './logic.js';
+
+// 48 hours from midnight; "now" is 9am. Each test changes only the hours it cares about.
+const make = (change = () => ({})) => {
+  const h = { time: [], temperature_2m: [], apparent_temperature: [], precipitation_probability: [], precipitation: [], weather_code: [], wind_gusts_10m: [], uv_index: [], is_day: [] };
+  for (let i = 0; i < 48; i++) {
+    const x = { temp: 10, chance: 0, mm: 0, code: 3, gust: 10, uv: 0, ...change(i) };
+    h.time.push(`2030-06-0${1 + (i >= 24)}T${String(i % 24).padStart(2, '0')}:00`);
+    h.temperature_2m.push(x.temp); h.apparent_temperature.push(x.temp); h.precipitation_probability.push(x.chance); h.precipitation.push(x.mm);
+    h.weather_code.push(x.code); h.wind_gusts_10m.push(x.gust); h.uv_index.push(x.uv); h.is_day.push(+(i % 24 >= 6 && i % 24 < 20));
+  }
+  return hours({ hourly: h, current: { time: '2030-06-01T09:15' } });
+};
+const rain = { mm: 1, chance: 90, code: 61 };
+
+assert.equal(make().length, 36);
+assert.deepEqual(['00', '12', '09', '16'].map((h) => clock(`2030-06-01T${h}:00`)), ['midnight', 'midday', '9am', '4pm']);
+assert.deepEqual([kind(0), kind(0, 0, 0), kind(65), kind(75), kind(95), kind(3, 70)], ['sun', 'moon', 'rain', 'snow', 'storm', 'wind']);
+
+assert.equal(sentence(make()), 'Cool and dry for the next 12 hours.');
+assert.equal(sentence(make((i) => (i >= 16 ? rain : {}))), 'Cool and dry until 4pm, then rain.');
+assert.equal(sentence(make((i) => (i < 16 ? rain : {}))), 'Rain until 4pm, then dry.');
+assert.equal(sentence(make(() => rain)), 'Cool, with rain for the next 12 hours.');
+assert.equal(sentence(make((i) => (i % 3 ? rain : {}))), 'Cool and dry until 10am, then rain at times.');
+
+assert.equal(sentence(make((i) => (i >= 14 && i < 18 ? rain : {}))), 'Cool and dry until 2pm, then rain until 6pm.');
+assert.equal(bestTime(make((i) => (i === 15 ? rain : {})), (h) => !h.wet), 'Now until 3pm');
+assert.equal(bestTime(make(), () => true), 'Any time');
+assert.equal(bestTime(make(), () => false), 'Not soon');
+assert.equal(bestTime(make(), (h) => h.time >= '2030-06-01T12' && h.time < '2030-06-01T15'), 'midday to 3pm');
+assert.equal(bestTime(make(), (h) => h.time >= '2030-06-02T11' && h.time < '2030-06-02T14'), 'Tomorrow, 11am to 2pm');
+assert.equal(Object.fromEntries(best(make((i) => ({ gust: i < 30 ? 70 : 10 })))).Driving, 'Tomorrow, after 6am');
+
+assert.equal(Object.fromEntries(best(make(), true)).Driving, 'See the warning first');
+
+assert.deepEqual(Object.fromEntries(needs(make((i) => ({ ...rain, gust: 80 })))), { Coat: 'Yes, waterproof', Umbrella: 'No, too windy', 'Sun cream': 'No', 'Ice scraper': 'No' });
+assert.deepEqual(headsUp(make()), []);
+assert.deepEqual(headsUp(make((i) => (i < 12 ? rain : { temp: i >= 15 ? -1 : 10 }))), ['Wet ground may freeze from 3pm. Watch for ice.']);
+assert.deepEqual(headsUp(make((i) => ({ temp: i >= 22 ? 1 : 10 }))), ['Cold enough for frost from 10pm.']);
+
+const models = ['a', 'b', 'c', 'd'], days = (highs, mms) => Object.fromEntries(models.flatMap((m, i) => [[`temperature_2m_max_${m}`, [highs[i]]], [`precipitation_sum_${m}`, [mms[i]]]]));
+assert.equal(agreement(days([10, 11, 10, 9], [0, 0, 0, 0]), models, 0).word, 'Very sure');
+assert.equal(agreement(days([10, 11, 10, 9], [0, 0, 0, 5]), models, 0).word, 'Quite sure');
+assert.equal(agreement(days([10, 11, 20, 9], [0, 0, 0, 5]), models, 0).word, 'Could change');
+assert.equal(agreement(days([10, 11, null, null], [0, 0, null, null]), models, 0).word, 'Hard to say');
+
+const items = [{ areas: ['Bath and North East Somerset', 'Bristol'] }, { areas: ['Somerset'] }];
+assert.equal(splitWarnings(items, { name: 'Bath', admin2: 'Bath & North East Somerset' }).here.length, 1);
+assert.equal(splitWarnings(items, { name: 'Leeds', admin2: 'Leeds' }).elsewhere.length, 2);
+assert.equal(splitWarnings([{ areas: ['Bristol'] }], { name: 'Clifton', admin2: 'City of Bristol' }).here.length, 1);
+assert.equal(splitWarnings([{ areas: ['West Yorkshire'] }, { areas: ['County Antrim'] }], { name: 'Otley', admin2: 'Leeds' }).here.length, 1);
+// Council names the town search really gave, against the area names the warnings use.
+for (const [admin2, area] of [['North Northamptonshire', 'Northamptonshire'], ['West Northamptonshire', 'Northamptonshire'], ['County Borough of Bridgend', 'Bridgend'],
+  ['Torfaen County Borough', 'Torfaen'], ['Cheshire', 'Cheshire West and Chester'], ['Western Isles', 'Na h-Eileanan Siar'], ['East Yorkshire', 'East Riding of Yorkshire'],
+  ['City and County of Swansea', 'Swansea'], ['Aberdeen City', 'Aberdeen']]) assert.equal(splitWarnings([{ areas: [area] }], { name: 'X', admin2 }).here.length, 1, area);
+
+// The warnings helper: joins repeats, sorts by level, and refuses text it cannot read.
+const py = (text) => execFileSync('python3', ['-c', `import json,sys; from fetch_warnings import read; print(json.dumps(read(sys.argv[1])))`,
+  `<rss>${text.map((t) => `<item><description>${t}</description></item>`).join('')}</rss>`], { encoding: 'utf8', stdio: 'pipe' });
+const out = JSON.parse(py(['Yellow warning of ice affecting Wales: Cardiff, Powys valid from 0300 Fri 01 Jan to 1500 Fri 01 Jan',
+  'Red warning of wind affecting Wales: Powys valid from 0300 Fri 01 Jan to 1500 Fri 01 Jan',
+  'Yellow warning of ice affecting West Midlands: Dudley valid from 0300 Fri 01 Jan to 1500 Fri 01 Jan']));
+assert.deepEqual(out.map((w) => w.level), ['red', 'yellow']);
+assert.deepEqual(out[1].areas, ['Cardiff', 'Powys', 'Dudley']);
+assert.equal(out[1].from, '03:00 Fri 01 Jan');
+assert.throws(() => py(['Something new']));
+console.log('all checks pass');

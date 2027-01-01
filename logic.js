@@ -1,0 +1,160 @@
+// Turns forecast numbers into plain words. No page code here, so test.js can check it.
+export const KIND = {
+  sun: 'Sunny', part: 'Sunny spells', cloud: 'Cloudy', fog: 'Fog', rain: 'Rain', snow: 'Snow',
+  storm: 'Thunderstorms', wind: 'Windy', moon: 'Clear night',
+};
+
+// Codes are the WMO weather codes that Open-Meteo sends.
+export function kind(code, gust = 0, day = 1) {
+  if (code >= 95) return 'storm';
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow';
+  if (code >= 51) return 'rain';
+  if (code === 45 || code === 48) return 'fog';
+  if (gust >= 60) return 'wind';
+  if (code === 3) return 'cloud';
+  if (!day) return 'moon';
+  return code === 2 ? 'part' : 'sun';
+}
+
+// The next 36 hours, starting with the hour we are in.
+export function hours(f) {
+  const h = f.hourly, from = h.time.indexOf(f.current.time.slice(0, 13) + ':00');
+  if (from < 0) throw new Error('The forecast does not cover now');
+  return h.time.slice(from, from + 36).map((time, n) => {
+    const i = from + n, x = {
+      time, temp: h.temperature_2m[i], feels: h.apparent_temperature[i], chance: h.precipitation_probability[i] ?? 0,
+      mm: h.precipitation[i], gust: h.wind_gusts_10m[i], uv: h.uv_index[i] ?? 0, day: h.is_day[i],
+      kind: kind(h.weather_code[i], h.wind_gusts_10m[i], h.is_day[i]),
+    };
+    return { ...x, wet: x.mm >= 0.1 && x.chance >= 40 };
+  });
+}
+
+export const mph = (kmh) => Math.round(kmh / 1.609);
+
+export function clock(time) {
+  const h = +time.slice(11, 13);
+  return h === 0 ? 'midnight' : h === 12 ? 'midday' : h < 12 ? h + 'am' : h - 12 + 'pm';
+}
+
+const warmth = (t) => t <= 0 ? 'Freezing' : t < 8 ? 'Cold' : t < 14 ? 'Cool' : t < 19 ? 'Mild' : t < 25 ? 'Warm' : 'Hot';
+
+// The next 12 hours in one sentence.
+export function sentence(hs) {
+  const next = hs.slice(0, 12), feel = warmth(Math.max(...next.map((h) => h.temp)));
+  const wet = next.filter((h) => h.wet), changes = next.filter((h, i) => i && h.wet !== next[i - 1].wet);
+  const windy = next.some((h) => h.gust >= 60) ? ' Strong gusts of wind.' : '';
+  if (!wet.length) {
+    const sunny = next.filter((h) => h.kind === 'sun' || h.kind === 'part').length >= 4;
+    return `${feel} and dry for the next 12 hours${sunny ? ', with some sun' : ''}.${windy}`;
+  }
+  const what = wet.some((h) => h.kind === 'storm') ? 'thunderstorms' : wet.some((h) => h.kind === 'snow') ? 'snow' : 'rain';
+  const What = what[0].toUpperCase() + what.slice(1);
+  if (!changes.length) return `${feel}, with ${what} for the next 12 hours.${windy}`;
+  const at = clock(changes[0].time);
+  if (changes.length === 1) return (next[0].wet ? `${What} until ${at}, then dry.` : `${feel} and dry until ${at}, then ${what}.`) + windy;
+  if (changes.length === 2 && !next[0].wet) return `${feel} and dry until ${at}, then ${what} until ${clock(changes[1].time)}.${windy}`;
+  return (next[0].wet ? `${feel}, with ${what} on and off.` : `${feel} and dry until ${at}, then ${what} at times.`) + windy;
+}
+
+// The first good stretch that is long enough, in words.
+export function bestTime(hs, good, shortest = 2) {
+  if (hs.slice(0, 24).every(good)) return 'Any time';
+  let best = [];
+  for (const h of hs) {
+    if (good(h)) best = [...best, h];
+    else if (best.length >= shortest) break;
+    else best = [];
+  }
+  if (best.length < shortest) return 'Not soon';
+  const end = hs[hs.indexOf(best.at(-1)) + 1], today = hs[0].time.slice(0, 10);
+  const day = best[0].time.slice(0, 10) === today ? '' : 'Tomorrow, ';
+  if (best[0] === hs[0]) return end ? `Now until ${clock(end.time)}` : 'Any time';
+  return `${day}${end ? `${clock(best[0].time)} to ${clock(end.time)}` : `after ${clock(best[0].time)}`}`;
+}
+
+const icy = (hs, i) => hs[i].temp <= 1 && hs.slice(Math.max(0, i - 6), i + 1).some((h) => h.wet);
+const span = (list) => list.length ? `${clock(list[0].time)}${list.length > 1 ? ` to ${clock(list.at(-1).time)}` : ''}` : '';
+
+// A forecast must never say "go" while an official warning says "take care".
+export function best(hs, warned = false) {
+  const safe = (h) => !['storm', 'snow', 'fog'].includes(h.kind) && h.gust < 60 && !icy(hs, hs.indexOf(h));
+  return [
+    ['A walk', warned ? 'See the warning first' : bestTime(hs, (h) => h.day && !h.wet && h.gust < 50 && h.uv < 6)],
+    ['Washing outside', bestTime(hs, (h) => h.day && !h.wet && h.chance < 30 && h.temp > 5 && h.gust < 60, 3)],
+    ['Driving', warned ? 'See the warning first' : bestTime(hs, safe)],
+    ['A barbecue', bestTime(hs, (h) => h.day && !h.wet && h.temp >= 15 && h.gust < 35)],
+  ];
+}
+
+export function needs(hs) {
+  const next = hs.slice(0, 12), wet = next.some((h) => h.wet), cold = Math.min(...next.map((h) => h.feels));
+  const uv = next.filter((h) => h.uv >= 3), frost = hs.slice(0, 24).filter((h) => h.temp <= 1);
+  return [
+    ['Coat', wet ? 'Yes, waterproof' : cold < 3 ? 'Yes, hat and gloves' : cold < 12 ? 'Yes' : 'No'],
+    ['Umbrella', !wet ? 'No' : next.some((h) => h.wet && h.gust >= 50) ? 'No, too windy' : 'Yes'],
+    ['Sun cream', uv.length ? `Yes, ${span(uv)}` : 'No'],
+    ['Ice scraper', frost.length ? 'Yes, have it ready' : 'No'],
+  ];
+}
+
+// Our own hints for the next 24 hours. These are never official warnings.
+export function headsUp(hs) {
+  const day = hs.slice(0, 24), out = [], first = (test) => day.find(test);
+  const gust = Math.max(...day.map((h) => h.gust)), mm = day.reduce((a, h) => a + h.mm, 0);
+  const high = Math.max(...day.map((h) => h.temp)), uv = Math.max(...day.map((h) => h.uv));
+  const storm = first((h) => h.kind === 'storm'), snow = first((h) => h.kind === 'snow'), fog = first((h) => h.kind === 'fog');
+  const ice = day.find((h, i) => icy(hs, i)), frost = first((h) => h.temp <= 2);
+  if (storm) out.push(`Thunderstorms possible from ${clock(storm.time)}.`);
+  if (gust >= 60) out.push(`Gusts up to ${mph(gust)} mph, strongest around ${clock(first((h) => h.gust === gust).time)}.`);
+  if (snow) out.push(`Snow possible from ${clock(snow.time)}.`);
+  if (ice) out.push(`Wet ground may freeze from ${clock(ice.time)}. Watch for ice.`);
+  else if (frost) out.push(`Cold enough for frost from ${clock(frost.time)}.`);
+  if (mm >= 15) out.push(`A lot of rain: about ${Math.round(mm)} mm in 24 hours.`);
+  if (fog) out.push(`Fog possible from ${clock(fog.time)}.`);
+  if (high >= 28) out.push(`Hot: up to ${Math.round(high)}°. Drink water and find shade.`);
+  if (uv >= 6) out.push('Strong sun. Cover up in the middle of the day.');
+  return out;
+}
+
+// How many separate forecasts agree about one day: dry or wet, and the high within 2 degrees.
+export function agreement(daily, models, i) {
+  const all = models.map((m) => ({ high: daily[`temperature_2m_max_${m}`]?.[i], mm: daily[`precipitation_sum_${m}`]?.[i] }))
+    .filter((x) => x.high != null && x.mm != null);
+  if (all.length < 3) return { word: 'Hard to say', why: 'Too few forecasts to compare.' };
+  const mid = all.map((x) => x.high).sort((a, b) => a - b)[all.length >> 1];
+  const wet = all.filter((x) => x.mm >= 1).length * 2 > all.length;
+  const agree = all.filter((x) => Math.abs(x.high - mid) <= 2 && (x.mm >= 1) === wet).length;
+  const word = agree === all.length ? 'Very sure' : agree * 4 >= all.length * 3 ? 'Quite sure' : 'Could change';
+  return { word, why: agree === all.length ? `All ${agree} forecasts agree.` : `${agree} of ${all.length} forecasts agree.` };
+}
+
+// Splits the UK warnings into those that name this place's council area and the rest.
+const plain = (s) => (s ?? '').toLowerCase().replace(/&/g, 'and').replace(/\b(city and county of|county borough of|county borough|city of|county of|county|city|isle of|the|conurbation)\b/g, '').replace(/[^a-z]+/g, ' ').trim();
+// Warnings name these older counties, but the town search gives the council.
+const COUNTIES = {
+  'West Yorkshire': ['Leeds', 'Bradford', 'Calderdale', 'Kirklees', 'Wakefield'],
+  'South Yorkshire': ['Sheffield', 'Barnsley', 'Doncaster', 'Rotherham'],
+  'Greater Manchester': ['Manchester', 'Bolton', 'Bury', 'Oldham', 'Rochdale', 'Salford', 'Stockport', 'Tameside', 'Trafford', 'Wigan'],
+  Merseyside: ['Liverpool', 'Knowsley', 'St Helens', 'St. Helens', 'Sefton', 'Wirral'],
+  'West Midlands': ['Birmingham', 'Coventry', 'Dudley', 'Sandwell', 'Solihull', 'Walsall', 'Wolverhampton'],
+  'Tyne and Wear': ['Gateshead', 'Newcastle upon Tyne', 'North Tyneside', 'South Tyneside', 'Sunderland'],
+  Northamptonshire: ['North Northamptonshire', 'West Northamptonshire'],
+  'East Riding of Yorkshire': ['East Yorkshire'],
+  'Na h-Eileanan Siar': ['Western Isles'],
+  'Cheshire East': ['Cheshire'],
+  'Cheshire West and Chester': ['Cheshire'],
+  Cumbria: ['Cumberland', 'Westmorland and Furness'],
+  Antrim: ['Belfast', 'Lisburn and Castlereagh', 'Antrim and Newtownabbey', 'Mid and East Antrim', 'Causeway Coast and Glens'],
+  Down: ['Belfast', 'Lisburn and Castlereagh', 'Ards and North Down', 'Newry, Mourne and Down', 'Armagh City, Banbridge and Craigavon'],
+  Armagh: ['Armagh City, Banbridge and Craigavon', 'Newry, Mourne and Down'],
+  Londonderry: ['Derry City and Strabane', 'Causeway Coast and Glens', 'Mid Ulster'],
+  Tyrone: ['Derry City and Strabane', 'Mid Ulster', 'Fermanagh and Omagh'],
+  Fermanagh: ['Fermanagh and Omagh'],
+};
+export function splitWarnings(items, place) {
+  const mine = [place.name, place.admin2, place.admin3].map(plain).filter(Boolean);
+  for (const [county, councils] of Object.entries(COUNTIES)) if (councils.some((c) => mine.includes(plain(c)))) mine.push(plain(county));
+  const here = (w) => w.areas.some((a) => mine.includes(plain(a)));
+  return { here: items.filter(here), elsewhere: items.filter((w) => !here(w)) };
+}

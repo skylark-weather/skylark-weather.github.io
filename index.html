@@ -18,13 +18,14 @@
 <form id="search" class="card" hidden>
 <label for="town">Town or city</label>
 <div class="row"><input id="town" type="search" autocomplete="off" required minlength="2"><button class="pill main">Search</button></div>
+<button id="locate" type="button" class="pill">Use my location</button>
 <div id="found" role="status"></div>
-<p class="small">We do not collect your place. This device remembers it. It is sent only to the forecast and flood services, to fetch your weather.</p>
+<p class="small">We do not collect your place. This device remembers the town you pick. The town is sent only to the forecast and flood services, to fetch your weather. <b>Use my location</b> keeps your exact location on this device, and looks up only the names of towns nearby.</p>
 </form>
 <nav aria-label="Pages" hidden><button data-tab="today">Today</button><button data-tab="week">Week</button><button data-tab="radar">Radar</button><button data-tab="warnings">Warnings</button></nav>
 <main id="main"></main>
 <button id="help" class="pill">How to use Skylark</button>
-<footer class="small">For your safety, always follow official warnings. Forecasts: <a href="https://open-meteo.com/">Open-Meteo</a>. Weather warnings: <a href="https://weather.metoffice.gov.uk/warnings-and-advice/uk-warnings">Met Office</a>, Crown copyright. Weather station readings: <a href="https://registry.opendata.aws/met-office-uk-land-observations/">Met Office stations</a>, Crown copyright, CC BY-SA 4.0. Flood data: <a href="https://check-for-flooding.service.gov.uk/">Environment Agency</a>, Open Government Licence.</footer>
+<footer class="small">For your safety, always follow official warnings. Forecasts: <a href="https://open-meteo.com/">Open-Meteo</a>. Weather warnings: <a href="https://weather.metoffice.gov.uk/warnings-and-advice/uk-warnings">Met Office</a>, Crown copyright. Weather station readings: <a href="https://registry.opendata.aws/met-office-uk-land-observations/">Met Office stations</a>, Crown copyright, CC BY-SA 4.0. Flood data: <a href="https://check-for-flooding.service.gov.uk/">Environment Agency</a>, Open Government Licence. Town list: <a href="https://www.geonames.org/">GeoNames</a>, CC BY 4.0.</footer>
 <noscript>This app needs JavaScript.</noscript>
 </body>
 </html>

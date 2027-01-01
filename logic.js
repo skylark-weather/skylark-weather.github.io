@@ -89,10 +89,16 @@ const icy = (hs, i) => hs[i].temp <= 1 && hs.slice(Math.max(0, i - 6), i + 1).so
 const span = (list) => list.length ? `${clock(list[0].time)}${list.length > 1 ? ` to ${clock(list.at(-1).time)}` : ''}` : '';
 
 // A forecast must never say "go" while an official warning says "take care".
+const km = (a, b) => Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * Math.cos(b.lat * Math.PI / 180));
+// The UK towns closest to here, nearest first. None when we are not in the UK or close to it.
+export const nearTowns = (towns, here) => towns.map(([name, lat, lon]) => ({ name, lat, lon, km: km({ lat, lon }, here) }))
+  .filter((t) => t.km <= 40).sort((a, b) => a.km - b.km).slice(0, 6);
+// The search result that is that same town, not one elsewhere with the same name.
+export const sameTown = (results, town) => (results ?? []).find((t) => t.country_code === 'GB' && km({ lat: t.latitude, lon: t.longitude }, town) < 3);
+
 // The nearest station that saw snow or sleet lately in air like ours, else the nearest one not on a mountain top, or undefined.
 export function nearStation(stations, place, hs, now = Date.now()) {
-  const km = (s) => Math.hypot((s.lat - place.lat) * 111, (s.lon - place.lon) * 111 * Math.cos(place.lat * Math.PI / 180));
-  const close = (stations ?? []).map((s) => ({ ...s, km: km(s) })).sort((a, b) => a.km - b.km)
+  const close = (stations ?? []).map((s) => ({ ...s, km: km(s, place) })).sort((a, b) => a.km - b.km)
     .filter((s) => s.km <= 45 && Math.abs(s.temp - hs[0].temp) <= 5 && now - Date.parse(s.time) < 3 * 3600e3);
   return close.find((s) => s.what && Math.abs(s.temp - hs[0].temp) <= 2) ?? close.find((s) => !s.what);
 }

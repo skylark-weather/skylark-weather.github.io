@@ -1,4 +1,4 @@
-import { KIND, addRadar, agreement, best, clock, colder, dayOf, headsUp, hours, kind, mph, nearStation, needs, radarSays, risks, seenSays, sentence, splitWarnings, sports, stormSays } from './logic.js';
+import { KIND, addRadar, agreement, best, clock, colder, dayOf, headsUp, hours, kind, mph, nearStation, nearTowns, needs, radarSays, risks, sameTown, seenSays, sentence, splitWarnings, sports, stormSays } from './logic.js';
 
 const $ = (id) => document.getElementById(id), nav = document.querySelector('nav');
 const MODELS = ['ukmo_seamless', 'ecmwf_ifs025', 'icon_seamless', 'gfs_seamless'];
@@ -173,13 +173,8 @@ $('place').onclick = () => {
   $('place').setAttribute('aria-expanded', open);
   if (open) $('town').focus();
 };
-$('search').onsubmit = async (e) => {
-  e.preventDefault();
-  $('found').textContent = 'Searching…';
-  const r = await maybe(get('https://geocoding-api.open-meteo.com/v1/search', { name: $('town').value.trim(), count: 10, language: 'en' }));
-  // The service leaves "results" out when nothing matches.
-  $('found').innerHTML = !r ? 'Could not search. Please try again.' : !r.results ? 'No town found. Check the spelling.' : '';
-  const towns = (r?.results ?? []).sort((a, b) => (b.country_code === 'GB') - (a.country_code === 'GB')); // UK first
+const search = (name) => get('https://geocoding-api.open-meteo.com/v1/search', { name, count: 10, language: 'en' });
+function offerTowns(towns) {
   for (const t of towns) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -193,6 +188,32 @@ $('search').onsubmit = async (e) => {
       showPlace(); load();
     };
     $('found').append(b);
+  }
+}
+let asked = 0; // only the newest search may show its answer
+$('search').onsubmit = async (e) => {
+  e.preventDefault();
+  const mine = ++asked;
+  $('found').textContent = 'Searching…';
+  const r = await maybe(search($('town').value.trim()));
+  if (mine !== asked) return;
+  // The service leaves "results" out when nothing matches.
+  $('found').textContent = !r ? 'Could not search. Please try again.' : !r.results ? 'No town found. Check the spelling.' : '';
+  offerTowns((r?.results ?? []).sort((a, b) => (b.country_code === 'GB') - (a.country_code === 'GB'))); // UK first
+};
+// The exact location stays on this device: the nearest towns are worked out here, and only their names are looked up.
+$('locate').onclick = async () => {
+  const mine = ++asked, say = (text) => { if (mine === asked) $('found').textContent = text; };
+  say('Finding towns near you…');
+  try {
+    const { coords } = await new Promise((done, fail) => navigator.geolocation.getCurrentPosition(done, fail, { timeout: 20e3, maximumAge: 10 * 60e3 }));
+    const near = nearTowns(await get('towns.json'), { lat: coords.latitude, lon: coords.longitude });
+    const towns = (await Promise.all(near.map(async (t) => sameTown((await maybe(search(t.name)))?.results, t)))).filter(Boolean);
+    if (mine !== asked) return;
+    say(towns.length ? 'Towns near you, nearest first. Tap yours:' : near.length ? 'Could not look up the towns near you. Please try again.' : 'No UK town found near you. Please type your town instead.');
+    offerTowns(towns);
+  } catch (e) {
+    say(e.code === 1 ? 'Location is switched off for this app. You can type your town instead.' : 'Could not find where you are. You can type your town instead.');
   }
 };
 document.addEventListener('click', (e) => {

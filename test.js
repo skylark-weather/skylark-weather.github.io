@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { addRadar, agreement, best, bestTime, clock, colder, dayOf, headsUp, hours, kind, nearStation, needs, radarSays, risks, seenSays, sentence, splitWarnings, sports, stormSays, wetBulb } from './logic.js';
+import { addRadar, agreement, best, bestTime, clock, colder, dayOf, headsUp, hours, kind, nearStation, nearTowns, needs, radarSays, risks, sameTown, seenSays, sentence, splitWarnings, sports, stormSays, wetBulb } from './logic.js';
 import { heading, motion, storm } from './soon.js';
 import { device } from './guide.js';
 import { CROP, keys, pixel, rainAt, zoom, bolts, nearby, newest, steps } from './radar.js';
@@ -155,6 +156,14 @@ assert.equal(stormSays(null), 'Could not check.');
 assert.equal(risks(addRadar(make(), null, seenAt(830)))[1][1], 'Likely from 10am');
 assert.equal(sentence(addRadar(make(), null, seenAt(830))), 'Cool and dry until 10am, then thunderstorms until midday.');
 assert.equal(risks(addRadar(make(), null, seenAt(980)))[1][1], 'Unlikely');
+
+// use my location
+const towns = JSON.parse(readFileSync('towns.json', 'utf8'));
+assert.equal(nearTowns(towns, { lat: 51.752, lon: -1.258 })[0].name, 'Oxford');
+assert.deepEqual(nearTowns(towns, { lat: 48.85, lon: 2.35 }), []); // Paris
+const named = (country_code, latitude) => ({ country_code, latitude, longitude: -1 });
+assert.equal(sameTown([named('US', 52), named('GB', 55), named('GB', 52.01)], { lat: 52, lon: -1 }).latitude, 52.01);
+assert.equal(sameTown(undefined, { lat: 52, lon: -1 }), undefined);
 
 // snow seen at a public station
 const noon = Date.UTC(2030, 0, 1, 12), spot = { lat: 52, lon: -1 }, at1 = make(() => ({ ...rain, temp: 0.7 }));

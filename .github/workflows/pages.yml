@@ -25,7 +25,7 @@ jobs:
       - run: node test.js
       # If this fails nothing is published: the app then sees old warnings and says it could not check.
       - run: python3 fetch_warnings.py warnings.json
-      - run: mkdir site && cp *.html *.css app.js logic.js radar.js land.js hdf5.js *-LICENSE.txt manifest.json warnings.json *.png *.woff2 site/
+      - run: mkdir site && cp *.html *.css app.js logic.js radar.js guide.js land.js hdf5.js *-LICENSE.txt manifest.json warnings.json *.png *.woff2 site/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

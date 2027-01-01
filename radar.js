@@ -66,10 +66,23 @@ async function picture({ key, time }, place) {
   return { time, canvas, here: rainAt(rates, pixel(place.lat, place.lon)) };
 }
 
-function draw(canvas, frame, place, near, land) {
-  const at = pixel(place.lat, place.lon), box = near
-    ? { w: NEAR, h: NEAR, x: Math.min(Math.max(at.x - NEAR / 2, CROP.x), CROP.x + CROP.w - NEAR), y: Math.min(Math.max(at.y - NEAR / 2, CROP.y), CROP.y + CROP.h - NEAR) } : CROP;
-  const k = 1040 / box.w, c = canvas.getContext('2d');
+const NEAREST = 50; // km across when zoomed right in
+
+// The start view: near the town, or the whole UK.
+function start(at, near) {
+  return near ? inside({ x: at.x - NEAR / 2, y: at.y - NEAR / 2, w: NEAR, h: NEAR }) : { ...CROP };
+}
+function inside(v) {
+  return { ...v, x: Math.min(Math.max(v.x, CROP.x), CROP.x + CROP.w - v.w), y: Math.min(Math.max(v.y, CROP.y), CROP.y + CROP.h - v.h) };
+}
+// Zooms by "times" keeping the spot (fx, fy) still. fx and fy go from 0 to 1 across the map; then slides by dx, dy of its size.
+export function zoom(v, widest, times, fx = 0.5, fy = 0.5, dx = 0, dy = 0) {
+  const w = Math.min(Math.max(v.w / times, NEAREST), widest), h = w * v.h / v.w;
+  return inside({ x: v.x + fx * (v.w - w) - dx * w, y: v.y + fy * (v.h - h) - dy * h, w, h });
+}
+
+function draw(canvas, frame, place, box, land) {
+  const at = pixel(place.lat, place.lon), k = 1040 / box.w, c = canvas.getContext('2d');
   canvas.width = 1040; canvas.height = Math.round(box.h * k);
   const view = () => c.setTransform(k, 0, 0, k, -box.x * k, -box.y * k);
   c.fillStyle = '#d5e0e6'; c.fillRect(0, 0, canvas.width, canvas.height);
@@ -94,8 +107,39 @@ function draw(canvas, frame, place, near, land) {
   for (const [name, lat, lon] of CITIES) label(name, pixel(lat, lon));
 }
 
+// Pinch and drag. One finger on a map that is not zoomed in still scrolls the page.
+function gestures(canvas, buttons, view, widest, set) {
+  const spot = (points) => {
+    const r = canvas.getBoundingClientRect(), [a, b = a] = points;
+    return { x: ((a.clientX + b.clientX) / 2 - r.left) / r.width, y: ((a.clientY + b.clientY) / 2 - r.top) / r.height, gap: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) };
+  };
+  const zoomed = () => view().w < widest() - 0.5;
+  let was = null;
+  const go = (now) => { set(zoom(view(), widest(), was.gap && now.gap ? now.gap / was.gap : 1, was.x, was.y, now.x - was.x, now.y - was.y)); was = now; };
+  const touch = (e) => {
+    const ours = e.targetTouches.length === 2 || (e.targetTouches.length === 1 && zoomed());
+    if (ours && e.cancelable) e.preventDefault();
+    if (!ours) was = null;
+    else if (e.type === 'touchmove' && was && !was.gap === (e.targetTouches.length === 1)) go(spot(e.targetTouches));
+    else was = spot(e.targetTouches); // a finger came or went: start again from here, so the map does not jump
+  };
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) canvas.addEventListener(type, touch, { passive: false });
+  // Mouse and trackpad. Browsers send a trackpad pinch as a wheel with Ctrl.
+  canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') { canvas.setPointerCapture(e.pointerId); was = spot([e]); } });
+  canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && was) go(spot([e])); });
+  for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, (e) => { if (e.pointerType === 'mouse') was = null; });
+  canvas.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const s = spot([e]);
+    set(zoom(view(), widest(), Math.exp(-e.deltaY / 100), s.x, s.y));
+  }, { passive: false });
+  buttons.onclick = (e) => { if (e.target.dataset.by) set(zoom(view(), widest(), +e.target.dataset.by)); };
+}
+
 const html = `<section class="card stack"><h1>Rain radar</h1><p id="said" role="status">Getting the radar…</p>
-<div id="map" class="stack" hidden><canvas role="img" aria-label="Map of rain from the radar"></canvas>
+<div id="map" class="stack" hidden><div class="map"><canvas role="img" aria-label="Map of rain from the radar"></canvas><div class="plus"><button aria-label="Zoom in" data-by="1.6">+</button><button aria-label="Zoom out" data-by="0.625">−</button></div></div>
+<p class="small">Pinch to zoom. When zoomed in, drag to move.</p>
 <div class="key small">${STEPS.map(([, word, colour]) => `<span><svg width="18" height="18" aria-hidden="true"><rect width="18" height="18" rx="4" fill="${colour}"/></svg>${word}</span>`).join('')}</div>
 <div class="row"><button class="pill" id="zoom">Show whole UK</button><button class="pill" id="play">Play last hour</button></div>
 <label id="slide" hidden>Time<input type="range" min="0" step="1"></label></div>
@@ -104,14 +148,20 @@ const html = `<section class="card stack"><h1>Rain radar</h1><p id="said" role="
 export async function show(main, place) {
   main.innerHTML = html;
   const $ = (q) => main.querySelector(q), canvas = $('canvas'), slider = $('input'), said = $('#said'), gone = () => !canvas.isConnected;
-  let near = true, frames = [], at = 0, timer;
+  const home = pixel(place.lat, place.lon);
+  let near = true, view = start(home, near), frames = [], at = 0, timer, waiting = false;
   try {
     const [files, land] = await Promise.all([list(), import('./land.js').then((m) => new Path2D(m.default))]);
     frames = [await picture(files.at(-1), place)];
     if (gone()) return;
+    const redraw = () => { // at most once per screen refresh, however fast the fingers move
+      if (waiting) return;
+      waiting = true;
+      requestAnimationFrame(() => { waiting = false; if (!gone()) draw(canvas, frames[at], place, view, land); });
+    };
     const paint = () => {
       const f = frames[at], time = f.time.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
-      draw(canvas, f, place, near, land);
+      redraw();
       said.textContent = `At ${time}: ${f.here.toLowerCase().replace('the radar cannot see here right now', 'the radar could not see here')}${f.here.startsWith('The') ? '' : ` at ${place.name}`}.${Date.now() - files.at(-1).time > 45 * 60e3 ? ' The radar is running late.' : ''}`;
       slider.value = at;
       slider.setAttribute('aria-valuetext', time);
@@ -119,7 +169,8 @@ export async function show(main, place) {
     $('#map').hidden = false;
     document.fonts.ready.then(() => gone() || paint());
     paint();
-    $('#zoom').onclick = (e) => { near = !near; e.target.textContent = near ? 'Show whole UK' : 'Show near me'; paint(); };
+    $('#zoom').onclick = (e) => { near = !near; view = start(home, near); e.target.textContent = near ? 'Show whole UK' : 'Show near me'; redraw(); };
+    gestures(canvas, $('.plus'), () => view, () => start(home, near).w, (v) => { view = v; redraw(); });
     slider.oninput = () => { clearInterval(timer); at = +slider.value; paint(); };
     $('#play').onclick = async (e) => {
       const button = e.target;

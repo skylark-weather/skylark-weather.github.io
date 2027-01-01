@@ -170,6 +170,18 @@ const refresh = () => { if (place && data && !document.hidden && Date.now() - da
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 60e3);
 
+// The guide opens by itself once. The home screen app starts with an empty memory, so it does not repeat it there.
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let offer = null, seen = false;
+addEventListener('beforeinstallprompt', (e) => { offer = e; });
+const guide = () => import('./guide.js').then((g) => g.open(installed, () => offer, () => {
+  try { localStorage.setItem('guide', 'seen'); } catch { /* it will show again next time */ }
+  if (!place) $('town').focus();
+})).catch((e) => console.warn(e));
+$('help').onclick = guide;
+try { seen = !!localStorage.getItem('guide'); } catch { /* private mode */ }
+
 showPlace();
+if (!seen && !installed) guide();
 if (place) load();
 else $('main').innerHTML = '<section class="sky part"><h1>The weather in plain words.</h1><p>Search for your town to start. No account, no adverts.</p></section>';

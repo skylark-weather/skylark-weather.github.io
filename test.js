@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { agreement, best, bestTime, clock, headsUp, hours, kind, needs, sentence, splitWarnings } from './logic.js';
-import { keys, pixel, rainAt } from './radar.js';
+import { device } from './guide.js';
+import { CROP, keys, pixel, rainAt, zoom } from './radar.js';
 
 // 48 hours from midnight; "now" is 9am. Each test changes only the hours it cares about.
 const make = (change = () => ({})) => {
@@ -75,4 +76,15 @@ for (const [lat, lon, x, y] of [[51.51, -0.13, 934.75, 1369.28], [57.48, -4.22, 
 const sky = (rate) => rainAt(new Array(1725 * 30).fill(rate), { x: 20, y: 15 });
 assert.deepEqual([-1, 0, 0.05, 0.2, 3, 50].map(sky), ['The radar cannot see here right now', 'No rain', 'No rain', 'Very light rain or snow', 'Moderate rain or snow', 'Very heavy rain or snow']);
 assert.equal(keys('<Key>radar/2030/06/01/203006011115_ODIM_ng_radar_rainrate_composite_1km_UK.h5</Key><Key>radar/x</Key>')[0].time.toISOString(), '2030-06-01T11:15:00.000Z');
+// Zooming keeps the spot under the fingers still, and never leaves the map.
+const view = { x: 600, y: 900, w: 200, h: 200 }, closer = zoom(view, 260, 2, 0.25, 0.75);
+assert.deepEqual(closer, { x: 625, y: 975, w: 100, h: 100 });
+assert.deepEqual(zoom(view, 260, 0.01).w, 260);
+assert.equal(zoom(view, 260, 99).w, 50);
+assert.equal(zoom(view, 260, 1, 0, 0, 9, 9).x, CROP.x);
+assert.equal(zoom(view, 260, 1, 0, 0, 0.1, 0).x, 580);
+
+const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
+assert.deepEqual([device(MAC, 5), device('iPhone', 5), device('Linux; Android 15', 5), device('Windows NT 10.0', 10), device(MAC, 0)],
+  ['iPhone or iPad', 'iPhone or iPad', 'Android', 'Windows', 'Windows']);
 console.log('all checks pass');

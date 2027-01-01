@@ -28,6 +28,10 @@ jobs:
       # If this fails nothing is published: the app then sees old warnings and says it could not check.
       - run: python3 fetch_warnings.py warnings.json
       - run: mkdir site && cp *.html *.css app.js logic.js radar.js soon.js guide.js land.js hdf5.js *-LICENSE.txt manifest.json warnings.json *.png *.woff2 site/
+      # A new address for each version, so a browser never mixes old files with new ones.
+      - run: |
+          sed -i -E "s#(['\"])(\./)?([a-z0-9]+\.(js|css))\1#\1\2\3?v=${GITHUB_SHA::8}\1#g" site/*.html site/app.js site/logic.js site/radar.js site/soon.js site/guide.js
+          grep -q "soon.js?v=" site/app.js && grep -q "app.js?v=" site/index.html && grep -q "radar.js?v=" site/soon.js
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

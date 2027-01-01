@@ -61,5 +61,5 @@ export async function ahead(place) {
 
 // Runs in the background, so the page does not freeze on a slow phone.
 if (globalThis.WorkerGlobalScope) onmessage = async (e) => {
-  try { postMessage(await ahead(e.data)); } catch (err) { console.warn(err); postMessage(null); }
+  try { postMessage(await ahead(e.data)); } catch (err) { console.warn(err); postMessage(false); } // false: it broke. null: the radar cannot tell
 };

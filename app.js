@@ -52,13 +52,15 @@ async function load() {
 }
 
 // What the radar sees coming, or null if it cannot tell.
-function radarAhead() {
-  return new Promise((done) => {
-    const w = new Worker('soon.js', { type: 'module' }), end = (v) => { clearTimeout(late); w.terminate(); done(v); }, late = setTimeout(() => end(null), 60e3);
+async function radarAhead() {
+  const found = await new Promise((done) => {
+    const w = new Worker('soon.js', { type: 'module' }), end = (v) => { clearTimeout(late); w.terminate(); done(v); }, late = setTimeout(() => end(false), 30e3);
     w.onmessage = (e) => end(e.data);
-    w.onerror = () => end(null);
+    w.onerror = () => end(false);
     w.postMessage({ lat: place.lat, lon: place.lon });
-  });
+  }).catch(() => false);
+  // Some browsers cannot do it in the background: try once more here.
+  return found === false ? maybe(import('./soon.js').then((m) => m.ahead(place))) : found;
 }
 const next = () => addRadar(hours(data.forecast), data.soon);
 

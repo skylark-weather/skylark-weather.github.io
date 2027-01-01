@@ -1,4 +1,4 @@
-import { KIND, agreement, best, clock, headsUp, hours, kind, mph, needs, sentence, splitWarnings } from './logic.js';
+import { KIND, agreement, best, clock, headsUp, hours, kind, mph, needs, risks, sentence, splitWarnings, sports } from './logic.js';
 
 const $ = (id) => document.getElementById(id), nav = document.querySelector('nav');
 const MODELS = ['ukmo_seamless', 'ecmwf_ifs025', 'icon_seamless', 'gfs_seamless'];
@@ -35,8 +35,8 @@ async function load() {
   const uk = place.country === 'GB';
   const [forecast, models, warnings, floods] = await Promise.all([
     maybe(get(api, { ...at, forecast_days: 7, current: 'temperature_2m,apparent_temperature,weather_code,wind_gusts_10m,is_day',
-      hourly: 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_gusts_10m,uv_index,is_day',
-      daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset' })),
+      hourly: 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_gusts_10m,uv_index,snowfall,cape,is_day',
+      daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset' })),
     maybe(get(api, { ...at, forecast_days: 7, models: MODELS.join(), daily: 'temperature_2m_max,precipitation_sum' })),
     uk ? maybe(get('warnings.json')) : null,
     uk && place.admin1 === 'England' ? maybe(get('https://environment.data.gov.uk/flood-monitoring/id/floods', { lat: place.lat, long: place.lon, dist: 10 })) : null,
@@ -67,13 +67,15 @@ function banners(o) {
 
 function today(o) {
   const f = data.forecast, hs = hours(f), d = f.daily, c = f.current, k = kind(c.weather_code, c.wind_gusts_10m, c.is_day);
-  const sure = data.models && agreement(data.models.daily, MODELS, 0);
+  const sure = data.models && agreement(data.models.daily, MODELS, 0), warned = o.here.length + o.floods.length > 0;
   return `${banners(o)}
 <section class="sky ${k}"><h1>${sentence(hs)}</h1>
 <div class="now"><div><span class="temp">${deg(c.temperature_2m)}</span><span>Feels like ${deg(c.apparent_temperature)}<br><span class="nowrap">High ${deg(d.temperature_2m_max[0])},</span> <span class="nowrap">low ${deg(d.temperature_2m_min[0])}</span></span></div>${svg(k)}</div>
 ${sure ? `<p class="sure"><b>${sure.word}.</b> ${sure.why}</p>` : ''}</section>
 <section class="card"><h2>Next 24 hours</h2><div class="hours" tabindex="0" role="group" aria-label="Next 24 hours, swipe sideways">${hs.slice(0, 24).map((h, i) => `<div><span class="small">${i ? clock(h.time) : 'Now'}</span><span class="blue">${svg(h.kind)}</span><b>${deg(h.temp)}</b><span class="small">${h.chance}%<br>rain</span></div>`).join('')}</div></section>
-<div class="two"><section class="card"><h2>Do I need…</h2>${list(needs(hs))}</section><section class="card"><h2>Best time for…</h2>${list(best(hs, o.here.length + o.floods.length > 0))}</section></div>
+<section class="card"><h2>Risks in the next 24 hours</h2>${list(risks(hs, o.here))}<p class="small">Our own estimate, not official warnings.</p></section>
+<div class="two"><section class="card"><h2>Do I need…</h2>${list(needs(hs))}</section><section class="card"><h2>Best time for…</h2>${list(best(hs, warned))}</section></div>
+<section class="card sport"><h2>Best time for sport</h2>${warned ? '<p>There is an official warning here. <button class="link" data-tab="warnings">See it first</button></p>' : list(sports(hs))}<p class="small">Daylight hours only. Check with your club or venue too.</p></section>
 <details class="card"><summary>More detail</summary>${list([['Strongest gusts today', `${mph(d.wind_gusts_10m_max[0])} mph`], ['Wind today', `up to ${mph(d.wind_speed_10m_max[0])} mph`], ['Rain today', `${d.precipitation_sum[0]} mm`], ['Sunrise', d.sunrise[0].slice(11)], ['Sunset', d.sunset[0].slice(11)]])}</details>`;
 }
 
@@ -82,7 +84,7 @@ function week() {
   return `<section class="card"><h1>7 days</h1><p class="small">Tap a day for more.</p>${d.time.map((t, i) => {
     const k = kind(d.weather_code[i], d.wind_gusts_10m_max[i]), a = data.models && agreement(data.models.daily, MODELS, i);
     const name = i ? new Date(t + 'T12:00Z').toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }) : 'Today';
-    return `<details class="day"><summary><b>${name}</b><span class="blue">${svg(k)}</span><span class="nowrap"><b>${deg(d.temperature_2m_max[i])}</b> ${deg(d.temperature_2m_min[i])}</span><span class="small">${a ? a.word : ''}</span></summary><p>${KIND[k]}. Rain: ${d.precipitation_probability_max[i] ?? 0}% chance, about ${d.precipitation_sum[i]} mm. Gusts up to ${mph(d.wind_gusts_10m_max[i])} mph. ${a ? a.why : ''}</p></details>`;
+    return `<details class="day"><summary><b>${name}</b><span class="blue">${svg(k)}</span><span class="nowrap"><b>${deg(d.temperature_2m_max[i])}</b> ${deg(d.temperature_2m_min[i])}</span><span class="small">${a ? a.word : ''}</span></summary><p>${KIND[k]}. Rain: ${d.precipitation_probability_max[i] ?? 0}% chance, about ${d.precipitation_sum[i]} mm.${d.snowfall_sum?.[i] >= 0.5 ? ` Snow: about ${Math.round(d.snowfall_sum[i])} cm.` : ''} Gusts up to ${mph(d.wind_gusts_10m_max[i])} mph. ${a ? a.why : ''}</p></details>`;
   }).join('')}</section>`;
 }
 

@@ -49,7 +49,55 @@ export async function list() {
   return found.slice(-5);
 }
 
-async function picture({ key, time }, place) {
+// Lightning seen from space by Europe's weather satellite, every 5 minutes. We ask for the whole map, so the town is never sent.
+const SKY = 'https://view.eumetsat.int/geoserver/mtg_fd/li_afa/wms?service=WMS&', FIVE = 5 * 60e3, CELL = 8;
+async function look(query, options) {
+  const r = await fetch(SKY + query, { signal: AbortSignal.timeout(20000), ...options });
+  if (!r.ok) throw new Error(`Lightning: ${r.status}`);
+  return r;
+}
+
+// When the newest lightning picture ends. Each one is named by when it starts.
+export function newest(xml) {
+  const time = Date.parse(xml.match(/<Dimension name="time" default="([^"]+)"/)?.[1]);
+  if (!time) throw new Error('Lightning: no time given');
+  return time + FIVE;
+}
+
+// The three 5 minute pictures that end at, or last before, this time.
+export function steps(time, latest) {
+  const end = Math.floor(Math.min(time, latest) / FIVE) * FIVE;
+  return { end, starts: [3, 2, 1].map((n) => new Date(end - n * FIVE).toISOString().slice(0, 19) + 'Z') };
+}
+
+// One bolt for each patch of 16 km that flashed, in radar pixels. The picture has one dot for every 2 km.
+export function bolts(rgba, w) {
+  const cells = new Map();
+  for (let i = 0; i < rgba.length / 4; i++) {
+    if (!rgba[i * 4 + 3]) continue;
+    const x = i % w, y = i / w | 0, id = `${x / CELL | 0},${y / CELL | 0}`, c = cells.get(id) ?? { x: 0, y: 0, n: 0 };
+    cells.set(id, { x: c.x + x, y: c.y + y, n: c.n + 1 });
+  }
+  return [...cells.values()].map((c) => ({ x: CROP.x + 2 * c.x / c.n + 1, y: CROP.y + 2 * c.y / c.n + 1 }));
+}
+export const nearby = (found, at) => found.some((b) => Math.hypot(b.x - at.x, b.y - at.y) <= 30);
+
+async function lightning(time, latest) {
+  const { end, starts } = steps(time, latest), w = CROP.w / 2, h = CROP.h / 2;
+  if (time - end > 45 * 60e3) throw new Error('Lightning: too old');
+  const c = new OffscreenCanvas(w, h).getContext('2d');
+  // The same grid as the radar, in metres.
+  const box = [CROP.x * 1000 - 404997, 1549999 - (CROP.y + CROP.h) * 1000, (CROP.x + CROP.w) * 1000 - 404997, 1549999 - CROP.y * 1000];
+  for (const image of await Promise.all(starts.map(async (t) => {
+    const blob = await (await look(`version=1.1.1&request=GetMap&layers=li_afa&styles=&format=image/png&transparent=true&srs=EPSG:27700&bbox=${box}&width=${w}&height=${h}&time=${t}`)).blob();
+    if (blob.type !== 'image/png') throw new Error('Lightning: not a picture'); // it reports errors as text with a normal status
+    return createImageBitmap(blob);
+  }))) c.drawImage(image, 0, 0);
+  return { end, bolts: bolts(c.getImageData(0, 0, w, h).data, w) };
+}
+
+async function picture({ key, time }, place, latest) {
+  const flashes = latest.then((l) => lightning(+time, l)).catch((e) => { console.warn(e); return null; });
   const [{ File }, file] = await Promise.all([import('./hdf5.js'), ask(key).then((r) => r.arrayBuffer())]);
   const data = new File(file, 'r').get('dataset1/data1/data');
   if (data.shape[1] !== WIDE) throw new Error('Radar: the picture has a new size');
@@ -63,7 +111,7 @@ async function picture({ key, time }, place) {
     else if (rate < 0) image.data.set([90, 105, 115, 60], i * 4); // grey: not seen, so never shown as dry
   }
   c.putImageData(image, 0, 0);
-  return { time, canvas, here: rainAt(rates, pixel(place.lat, place.lon)) };
+  return { time, canvas, flashes: await flashes, here: rainAt(rates, pixel(place.lat, place.lon)) };
 }
 
 const NEAREST = 50; // km across when zoomed right in
@@ -81,6 +129,8 @@ export function zoom(v, widest, times, fx = 0.5, fy = 0.5, dx = 0, dy = 0) {
   return inside({ x: v.x + fx * (v.w - w) - dx * w, y: v.y + fy * (v.h - h) - dy * h, w, h });
 }
 
+let BOLT; // made when the map opens, as tests have no Path2D
+const SHAPE = 'M11 1 3 10.5h5L6.5 17 15 7.5h-5z';
 function draw(canvas, frame, place, box, land) {
   const at = pixel(place.lat, place.lon), k = 1040 / box.w, c = canvas.getContext('2d');
   canvas.width = 1040; canvas.height = Math.round(box.h * k);
@@ -91,6 +141,11 @@ function draw(canvas, frame, place, box, land) {
   c.strokeStyle = '#42545f'; c.lineWidth = 2 / k; c.stroke(land);
   c.setTransform(1, 0, 0, 1, 0, 0);
   const px = 1040 / (canvas.clientWidth || 520), taken = []; // one screen pixel, so names stay readable on a phone
+  for (const b of frame.flashes?.bolts ?? []) {
+    c.setTransform(px, 0, 0, px, (b.x - box.x) * k - 9 * px, (b.y - box.y) * k - 9 * px);
+    c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = '#13232e'; c.stroke(BOLT); c.fillStyle = '#ffd83d'; c.fill(BOLT);
+  }
+  c.setTransform(1, 0, 0, 1, 0, 0);
   const label = (text, p, mine) => {
     const x = (p.x - box.x) * k, y = (p.y - box.y) * k, size = (mine ? 16 : 13) * px;
     if (x < 0 || y < 0 || x > canvas.width || y > canvas.height) return;
@@ -137,22 +192,27 @@ function gestures(canvas, buttons, view, widest, set) {
   buttons.onclick = (e) => { if (e.target.dataset.by) set(zoom(view(), widest(), +e.target.dataset.by)); };
 }
 
-const html = `<section class="card stack"><h1>Rain radar</h1><p id="said" role="status">Getting the radar…</p>
-<div id="map" class="stack" hidden><div class="map"><canvas role="img" aria-label="Map of rain from the radar"></canvas><div class="plus"><button aria-label="Zoom in" data-by="1.6">+</button><button aria-label="Zoom out" data-by="0.625">−</button></div></div>
+const html = `<section class="card stack"><h1>Rain and lightning</h1><p id="said" role="status">Getting the radar…</p><p id="flash" role="status"></p>
+<div id="map" class="stack" hidden><div class="map"><canvas role="img" aria-label="Map of rain and lightning"></canvas><div class="plus"><button aria-label="Zoom in" data-by="1.6">+</button><button aria-label="Zoom out" data-by="0.625">−</button></div></div>
 <p class="small">Pinch to zoom. When zoomed in, drag to move.</p>
-<div class="key small">${STEPS.map(([, word, colour]) => `<span><svg width="18" height="18" aria-hidden="true"><rect width="18" height="18" rx="4" fill="${colour}"/></svg>${word}</span>`).join('')}</div>
+<div class="key small">${STEPS.map(([, word, colour]) => `<span><svg width="18" height="18" aria-hidden="true"><rect width="18" height="18" rx="4" fill="${colour}"/></svg>${word}</span>`).join('')}<span><svg width="18" height="18" aria-hidden="true"><path d="${SHAPE}" fill="#ffd83d" stroke="#13232e" stroke-width="1.5" stroke-linejoin="round"/></svg>Lightning</span></div>
 <div class="row"><button class="pill" id="zoom">Show whole UK</button><button class="pill" id="play">Play last hour</button></div>
 <label id="slide" hidden>Time<input type="range" min="0" step="1"></label></div>
-<p class="small">Shows rain or snow that has already fallen, not a forecast. Grey areas are out of radar range. Radar: <a href="https://registry.opendata.aws/met-office-uk-radar-observations/">Met Office</a>, Crown copyright, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Pictures coloured and cropped by us.</p></section>`;
+<p class="small">Shows rain or snow that has already fallen, not a forecast. Grey areas are out of radar range. Radar: <a href="https://registry.opendata.aws/met-office-uk-radar-observations/">Met Office</a>, Crown copyright, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Pictures coloured and cropped by us.</p>
+<p class="small">A bolt means lightning in that area in the 15 minutes before. It is seen from space, so it can be many miles out and can miss some. It includes flashes that stay in the clouds. Do not use it to decide if you are safe: if you hear thunder, go indoors. Contains modified <a href="https://view.eumetsat.int/">EUMETSAT</a> Meteosat data ${new Date().getFullYear()}.</p></section>`;
 
 export async function show(main, place) {
   main.innerHTML = html;
   const $ = (q) => main.querySelector(q), canvas = $('canvas'), slider = $('input'), said = $('#said'), gone = () => !canvas.isConnected;
   const home = pixel(place.lat, place.lon);
   let near = true, view = start(home, near), frames = [], at = 0, timer, waiting = false;
+  const latest = look('version=1.3.0&request=GetCapabilities', { cache: 'no-store' }).then((r) => r.text()).then(newest);
+  latest.catch(() => {}); // reported with each picture
+  const clock = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
   try {
     const [files, land] = await Promise.all([list(), import('./land.js').then((m) => new Path2D(m.default))]);
-    frames = [await picture(files.at(-1), place)];
+    BOLT = new Path2D(SHAPE);
+    frames = [await picture(files.at(-1), place, latest)];
     if (gone()) return;
     const redraw = () => { // at most once per screen refresh, however fast the fingers move
       if (waiting) return;
@@ -160,9 +220,10 @@ export async function show(main, place) {
       requestAnimationFrame(() => { waiting = false; if (!gone()) draw(canvas, frames[at], place, view, land); });
     };
     const paint = () => {
-      const f = frames[at], time = f.time.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+      const f = frames[at], time = clock(f.time), l = f.flashes;
       redraw();
       said.textContent = `At ${time}: ${f.here.toLowerCase().replace('the radar cannot see here right now', 'the radar could not see here')}${f.here.startsWith('The') ? '' : ` at ${place.name}`}.${Date.now() - files.at(-1).time > 45 * 60e3 ? ' The radar is running late.' : ''}`;
+      $('#flash').textContent = !l ? 'Could not check for lightning.' : `Lightning, up to ${clock(l.end)}: ${nearby(l.bolts, home) ? `seen within about 20 miles of ${place.name}. If you hear thunder, go indoors.` : `none seen near ${place.name}.`}`;
       slider.value = at;
       slider.setAttribute('aria-valuetext', time);
     };
@@ -179,7 +240,7 @@ export async function show(main, place) {
         button.disabled = true; button.textContent = 'Loading…';
         try {
           const older = [];
-          for (const f of files.slice(0, -1)) older.push(await picture(f, place)); // one at a time: each needs a lot of memory
+          for (const f of files.slice(0, -1)) older.push(await picture(f, place, latest)); // one at a time: each needs a lot of memory
           if (gone()) return;
           frames = [...older, ...frames];
           slider.max = at = frames.length - 1;

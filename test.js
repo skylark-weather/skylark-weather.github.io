@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { agreement, best, bestTime, clock, headsUp, hours, kind, needs, sentence, splitWarnings } from './logic.js';
+import { agreement, best, bestTime, clock, headsUp, hours, kind, needs, risks, sentence, splitWarnings, sports } from './logic.js';
 import { device } from './guide.js';
-import { CROP, keys, pixel, rainAt, zoom } from './radar.js';
+import { CROP, keys, pixel, rainAt, zoom, bolts, nearby, newest, steps } from './radar.js';
 
 // 48 hours from midnight; "now" is 9am. Each test changes only the hours it cares about.
 const make = (change = () => ({})) => {
-  const h = { time: [], temperature_2m: [], apparent_temperature: [], precipitation_probability: [], precipitation: [], weather_code: [], wind_gusts_10m: [], uv_index: [], is_day: [] };
+  const h = { time: [], temperature_2m: [], apparent_temperature: [], precipitation_probability: [], precipitation: [], weather_code: [], wind_gusts_10m: [], uv_index: [], snowfall: [], cape: [], is_day: [] };
   for (let i = 0; i < 48; i++) {
     const x = { temp: 10, chance: 0, mm: 0, code: 3, gust: 10, uv: 0, ...change(i) };
     h.time.push(`2030-06-0${1 + (i >= 24)}T${String(i % 24).padStart(2, '0')}:00`);
     h.temperature_2m.push(x.temp); h.apparent_temperature.push(x.temp); h.precipitation_probability.push(x.chance); h.precipitation.push(x.mm);
-    h.weather_code.push(x.code); h.wind_gusts_10m.push(x.gust); h.uv_index.push(x.uv); h.is_day.push(+(i % 24 >= 6 && i % 24 < 20));
+    h.weather_code.push(x.code); h.wind_gusts_10m.push(x.gust); h.uv_index.push(x.uv); h.snowfall.push(x.snow ?? 0); h.cape.push(x.cape ?? 0); h.is_day.push(+(i % 24 >= 6 && i % 24 < 20));
   }
   return hours({ hourly: h, current: { time: '2030-06-01T09:15' } });
 };
@@ -38,6 +38,19 @@ assert.equal(Object.fromEntries(best(make((i) => ({ gust: i < 30 ? 70 : 10 }))))
 assert.equal(Object.fromEntries(best(make(), true)).Driving, 'See the warning first');
 
 assert.deepEqual(Object.fromEntries(needs(make((i) => ({ ...rain, gust: 80 })))), { Coat: 'Yes, waterproof', Umbrella: 'No, too windy', 'Sun cream': 'No', 'Ice scraper': 'No' });
+const risk = (change, w) => Object.fromEntries(risks(make(change), w)), sport = (change) => Object.fromEntries(sports(make(change)));
+assert.deepEqual(risk(), { Snow: 'Unlikely', Thunderstorms: 'Unlikely', 'Strong wind': 'Unlikely' });
+assert.equal(risk((i) => (i >= 18 && i < 22 ? { ...rain, code: 73, snow: 0.7, temp: 0 } : {})).Snow, 'Likely from 6pm, about 3 cm');
+assert.equal(risk((i) => (i === 18 ? { ...rain, temp: 1 } : {})).Snow, 'Possible from 6pm');
+assert.equal(risk((i) => (i === 15 ? { ...rain, cape: 900 } : {})).Thunderstorms, 'Possible from 3pm');
+assert.equal(risk((i) => (i === 15 ? { ...rain, code: 95 } : {})).Thunderstorms, 'Likely from 3pm');
+assert.equal(risk(() => ({ gust: 90 }))['Strong wind'], 'Likely now, gusts to 56 mph');
+assert.equal(risk(() => ({}), [{ title: 'Yellow warning of snow, ice' }]).Snow, 'Official warning. See it first');
+assert.equal(sport().Football, 'Now until 8pm');
+assert.equal(sport((i) => (i < 30 ? { ...rain, code: 95 } : {})).Fishing, 'Tomorrow, 6am to 8pm');
+assert.equal(sport(() => ({ temp: 0 })).Rugby, 'Not soon'); // frozen pitch
+assert.equal(sport(() => ({ gust: 50 })).Tennis, 'Not soon');
+assert.equal(sport(() => ({ mm: 1.5, chance: 90, code: 61 })).Cycling, 'Not soon');
 assert.deepEqual(headsUp(make()), []);
 assert.deepEqual(headsUp(make((i) => (i < 12 ? rain : { temp: i >= 15 ? -1 : 10 }))), ['Wet ground may freeze from 3pm. Watch for ice.']);
 assert.deepEqual(headsUp(make((i) => ({ temp: i >= 22 ? 1 : 10 }))), ['Cold enough for frost from 10pm.']);
@@ -87,4 +100,15 @@ assert.equal(zoom(view, 260, 1, 0, 0, 0.1, 0).x, 580);
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
 assert.deepEqual([device(MAC, 5), device('iPhone', 5), device('Linux; Android 15', 5), device('Windows NT 10.0', 10), device(MAC, 0)],
   ['iPhone or iPad', 'iPhone or iPad', 'Android', 'Windows', 'Windows']);
+// lightning
+assert.equal(newest('<Dimension name="time" default="2026-08-28T15:00:00Z" units="ISO8601">'), Date.UTC(2026, 7, 28, 15, 5));
+assert.throws(() => newest('<html>sorry</html>'));
+assert.deepEqual(steps(Date.UTC(2026, 0, 1, 0, 10), Date.UTC(2026, 0, 1, 1)).starts, ['2025-12-31T23:55:00Z', '2026-01-01T00:00:00Z', '2026-01-01T00:05:00Z']);
+assert.equal(steps(Date.UTC(2026, 0, 1, 12, 30), Date.UTC(2026, 0, 1, 12, 15)).end, Date.UTC(2026, 0, 1, 12, 15)); // never asks for pictures that do not exist yet
+const above = new Uint8ClampedArray(380 * 650 * 4);
+assert.deepEqual(bolts(above, 380), []);
+for (const [x, y] of [[100, 200], [101, 200], [300, 50]]) above[(y * 380 + x) * 4 + 3] = 255;
+assert.deepEqual(bolts(above, 380), [{ x: 346 + 600, y: 301 + 100 }, { x: 346 + 201, y: 301 + 400 }]);
+assert.ok(nearby(bolts(above, 380), { x: 560, y: 710 }) && !nearby(bolts(above, 380), { x: 600, y: 701 }));
+
 console.log('all checks pass');

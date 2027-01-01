@@ -23,7 +23,7 @@ export function hours(f) {
   return h.time.slice(from, from + 36).map((time, n) => {
     const i = from + n, x = {
       time, temp: h.temperature_2m[i], feels: h.apparent_temperature[i], chance: h.precipitation_probability[i] ?? 0,
-      mm: h.precipitation[i], gust: h.wind_gusts_10m[i], uv: h.uv_index[i] ?? 0, day: h.is_day[i],
+      mm: h.precipitation[i], gust: h.wind_gusts_10m[i], uv: h.uv_index[i] ?? 0, snow: h.snowfall?.[i] ?? 0, cape: h.cape?.[i] ?? 0, day: h.is_day[i],
       kind: kind(h.weather_code[i], h.wind_gusts_10m[i], h.is_day[i]),
     };
     return { ...x, wet: x.mm >= 0.1 && x.chance >= 40 };
@@ -80,10 +80,39 @@ const span = (list) => list.length ? `${clock(list[0].time)}${list.length > 1 ? 
 export function best(hs, warned = false) {
   const safe = (h) => !['storm', 'snow', 'fog'].includes(h.kind) && h.gust < 60 && !icy(hs, hs.indexOf(h));
   return [
-    ['A walk', warned ? 'See the warning first' : bestTime(hs, (h) => h.day && !h.wet && h.gust < 50 && h.uv < 6)],
+    ['A walk', warned ? 'See the warning first' : bestTime(hs, (h) => h.day && !h.wet && !stormy(h) && h.gust < 50 && h.uv < 6)],
     ['Washing outside', bestTime(hs, (h) => h.day && !h.wet && h.chance < 30 && h.temp > 5 && h.gust < 60, 3)],
     ['Driving', warned ? 'See the warning first' : bestTime(hs, safe)],
-    ['A barbecue', bestTime(hs, (h) => h.day && !h.wet && h.temp >= 15 && h.gust < 35)],
+    ['A barbecue', bestTime(hs, (h) => h.day && !h.wet && !stormy(h) && h.temp >= 15 && h.gust < 35)],
+  ];
+}
+
+// CAPE is the energy in the air that thunderstorms feed on.
+const stormy = (h) => h.kind === 'storm' || (h.cape >= 500 && h.mm >= 0.1 && h.chance >= 30);
+
+// Daylight hours that suit each sport. Our own simple rules: gusts in km/h, rain in mm an hour.
+const SPORTS = [
+  ['Football', { gust: 60, mm: 2, temp: 1 }], ['Rugby', { gust: 65, mm: 4, temp: 1 }], ['Running', { gust: 60, mm: 1, temp: -3 }],
+  ['Cycling', { gust: 45, mm: 0.1, temp: 2 }], ['Fishing', { gust: 45, mm: 1, temp: 1 }], ['Golf', { gust: 50, mm: 0.3, temp: 3 }],
+  ['Tennis', { gust: 35, mm: 0.1, temp: 5 }], ['Cricket', { gust: 45, mm: 0.1, temp: 10 }],
+];
+export function sports(hs) {
+  const good = (r) => (h) => h.day && !stormy(h) && !['snow', 'fog'].includes(h.kind) && !icy(hs, hs.indexOf(h)) && h.gust < r.gust && h.mm < r.mm && h.temp >= r.temp && h.feels < 30;
+  return SPORTS.map(([name, r]) => [name, bestTime(hs, good(r))]);
+}
+
+// Snow, thunder and wind in the next 24 hours. An official warning always wins over our own estimate.
+export function risks(hs, warnings = []) {
+  const day = hs.slice(0, 24), official = (word) => warnings.some((w) => w.title.toLowerCase().includes(word));
+  const row = (name, word, likely, possible, extra = '') => {
+    const at = likely ?? possible;
+    return [name, official(word) ? 'Official warning. See it first' : !at ? 'Unlikely' : `${likely ? 'Likely' : 'Possible'} ${at === day[0] ? 'now' : `from ${clock(at.time)}`}${extra}`];
+  };
+  const snowing = (h) => h.snow > 0 || h.kind === 'snow', cm = day.reduce((a, h) => a + h.snow, 0), gust = Math.max(...day.map((h) => h.gust));
+  return [
+    row('Snow', 'snow', cm >= 1 ? day.find(snowing) : undefined, day.find((h) => snowing(h) || (h.wet && h.temp <= 1)), cm >= 0.5 ? `, about ${Math.round(cm)} cm` : ''),
+    row('Thunderstorms', 'thunder', day.find((h) => h.kind === 'storm' && h.chance >= 50), day.find(stormy)),
+    row('Strong wind', 'wind', day.find((h) => h.gust >= 80), day.find((h) => h.gust >= 60), `, gusts to ${mph(gust)} mph`),
   ];
 }
 
@@ -103,7 +132,7 @@ export function headsUp(hs) {
   const day = hs.slice(0, 24), out = [], first = (test) => day.find(test);
   const gust = Math.max(...day.map((h) => h.gust)), mm = day.reduce((a, h) => a + h.mm, 0);
   const high = Math.max(...day.map((h) => h.temp)), uv = Math.max(...day.map((h) => h.uv));
-  const storm = first((h) => h.kind === 'storm'), snow = first((h) => h.kind === 'snow'), fog = first((h) => h.kind === 'fog');
+  const storm = first(stormy), snow = first((h) => h.snow > 0 || h.kind === 'snow'), fog = first((h) => h.kind === 'fog');
   const ice = day.find((h, i) => icy(hs, i)), frost = first((h) => h.temp <= 2);
   if (storm) out.push(`Thunderstorms possible from ${clock(storm.time)}.`);
   if (gust >= 60) out.push(`Gusts up to ${mph(gust)} mph, strongest around ${clock(first((h) => h.gust === gust).time)}.`);

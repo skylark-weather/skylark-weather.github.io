@@ -23,6 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: node test.js
+      - run: node live.js
+        if: github.event_name == 'push'
       # If this fails nothing is published: the app then sees old warnings and says it could not check.
       - run: python3 fetch_warnings.py warnings.json
       - run: mkdir site && cp *.html *.css app.js logic.js radar.js guide.js land.js hdf5.js *-LICENSE.txt manifest.json warnings.json *.png *.woff2 site/

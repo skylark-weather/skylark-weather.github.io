@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { agreement, best, bestTime, clock, headsUp, hours, kind, needs, sentence, splitWarnings } from './logic.js';
+import { keys, pixel, rainAt } from './radar.js';
 
 // 48 hours from midnight; "now" is 9am. Each test changes only the hours it cares about.
 const make = (change = () => ({})) => {
@@ -66,4 +67,12 @@ assert.deepEqual(out.map((w) => w.level), ['red', 'yellow']);
 assert.deepEqual(out[1].areas, ['Cardiff', 'Powys', 'Dudley']);
 assert.equal(out[1].from, '03:00 Fri 01 Jan');
 assert.throws(() => py(['Something new']));
+// Radar: positions checked against the PROJ library, and "cannot see" must never read as dry.
+for (const [lat, lon, x, y] of [[51.51, -0.13, 934.75, 1369.28], [57.48, -4.22, 671.91, 704.54], [54.6, -5.93, 551.2, 1020.13], [60.15, -1.14, 852.74, 409.14]]) {
+  const p = pixel(lat, lon);
+  assert(Math.hypot(p.x - x, p.y - y) < 0.1, `${lat} ${lon}`);
+}
+const sky = (rate) => rainAt(new Array(1725 * 30).fill(rate), { x: 20, y: 15 });
+assert.deepEqual([-1, 0, 0.05, 0.2, 3, 50].map(sky), ['The radar cannot see here right now', 'No rain', 'No rain', 'Very light rain or snow', 'Moderate rain or snow', 'Very heavy rain or snow']);
+assert.equal(keys('<Key>radar/2030/06/01/203006011115_ODIM_ng_radar_rainrate_composite_1km_UK.h5</Key><Key>radar/x</Key>')[0].time.toISOString(), '2030-06-01T11:15:00.000Z');
 console.log('all checks pass');

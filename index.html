@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://environment.data.gov.uk">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://environment.data.gov.uk https://met-office-radar-obs-data.s3.eu-west-2.amazonaws.com">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="The weather in plain words, with official UK warnings first.">
 <title>Skylark Weather</title>
@@ -21,7 +21,7 @@
 <div id="found" role="status"></div>
 <p class="small">We do not collect your place. This device remembers it. It is sent only to the forecast and flood services, to fetch your weather.</p>
 </form>
-<nav aria-label="Pages" hidden><button data-tab="today">Today</button><button data-tab="week">Week</button><button data-tab="warnings">Warnings</button></nav>
+<nav aria-label="Pages" hidden><button data-tab="today">Today</button><button data-tab="week">Week</button><button data-tab="radar">Radar</button><button data-tab="warnings">Warnings</button></nav>
 <main id="main"></main>
 <footer class="small">For your safety, always follow official warnings. Forecasts: <a href="https://open-meteo.com/">Open-Meteo</a>. Weather warnings: <a href="https://weather.metoffice.gov.uk/warnings-and-advice/uk-warnings">Met Office</a>, Crown copyright. Flood data: <a href="https://check-for-flooding.service.gov.uk/">Environment Agency</a>, Open Government Licence.</footer>
 <noscript>This app needs JavaScript.</noscript>

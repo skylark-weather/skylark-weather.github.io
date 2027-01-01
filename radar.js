@@ -1,0 +1,147 @@
+// The Met Office UK rain radar, read straight from their open data store.
+const STORE = 'https://met-office-radar-obs-data.s3.eu-west-2.amazonaws.com/';
+// The part of the picture we show, in radar pixels of 1 km each: the UK and its coasts.
+export const CROP = { x: 345, y: 300, w: 760, h: 1300 };
+const WIDE = 1725, NEAR = 260;
+// mm an hour, words, colour. Darker is heavier, so it reads without telling colours apart.
+export const STEPS = [[0.1, 'Very light', '#a9d3ee'], [0.5, 'Light', '#5aa5da'], [2, 'Moderate', '#1f66ad'], [4, 'Heavy', '#7a2a8c'], [10, 'Very heavy', '#4a0d2b']];
+const CITIES = [['London', 51.51, -0.13], ['Birmingham', 52.48, -1.9], ['Manchester', 53.48, -2.24], ['Cardiff', 51.48, -3.18], ['Belfast', 54.6, -5.93],
+  ['Edinburgh', 55.95, -3.19], ['Inverness', 57.48, -4.22], ['Plymouth', 50.37, -4.14], ['Norwich', 52.63, 1.3], ['York', 53.96, -1.08]];
+
+// Where a place sits on the radar picture (British National Grid, as the files say; good to a few hundred metres).
+export function pixel(lat, lon) {
+  const a = 6377563.396, b = 6356256.909, F = 0.999601, r = Math.PI / 180, p = lat * r, p0 = 49 * r, l = (lon + 2) * r;
+  const e2 = 1 - (b * b) / (a * a), n = (a - b) / (a + b), s = Math.sin(p), c = Math.cos(p), t2 = Math.tan(p) ** 2;
+  const v = a * F / Math.sqrt(1 - e2 * s * s), rho = a * F * (1 - e2) / (1 - e2 * s * s) ** 1.5, h = v / rho - 1;
+  const d = p - p0, q = p + p0;
+  const M = b * F * ((1 + n + 5 / 4 * n ** 2 + 5 / 4 * n ** 3) * d - (3 * n + 3 * n ** 2 + 21 / 8 * n ** 3) * Math.sin(d) * Math.cos(q)
+    + (15 / 8 * n ** 2 + 15 / 8 * n ** 3) * Math.sin(2 * d) * Math.cos(2 * q) - 35 / 24 * n ** 3 * Math.sin(3 * d) * Math.cos(3 * q));
+  const north = -100000 + M + v / 2 * s * c * l ** 2 + v / 24 * s * c ** 3 * (5 - t2 + 9 * h) * l ** 4;
+  const east = 400000 + v * c * l + v / 6 * c ** 3 * (v / rho - t2) * l ** 3;
+  return { x: (east + 404997) / 1000, y: (1549999 - north) / 1000 };
+}
+
+const step = (rate) => STEPS.findLast(([from]) => rate >= from);
+
+// The heaviest rain within 3 km. Rates: below 0 means the radar could not see, 0 means dry.
+export function rainAt(rates, at) {
+  let most = -1;
+  for (let y = Math.round(at.y) - 3; y <= at.y + 3; y++) for (let x = Math.round(at.x) - 3; x <= at.x + 3; x++) most = Math.max(most, rates[y * WIDE + x] ?? -1);
+  return most < 0 ? 'The radar cannot see here right now' : step(most) ? `${step(most)[1]} rain or snow` : 'No rain';
+}
+
+// Newest last. The file name starts with its time in UTC.
+export function keys(xml) {
+  return [...xml.matchAll(/<Key>(radar\/[\d/]+\/(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)_ODIM_ng_radar_rainrate_composite_1km_UK\.h5)<\/Key>/g)]
+    .map(([, key, y, mo, d, h, mi]) => ({ key, time: new Date(Date.UTC(y, mo - 1, d, h, mi)) }));
+}
+
+async function ask(path) {
+  const r = await fetch(STORE + path, { signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw new Error(`Radar: ${r.status}`);
+  return r;
+}
+
+export async function list() {
+  const from = new Date(Date.now() - 2 * 3600e3).toISOString(), day = from.slice(0, 10);
+  const found = keys(await (await ask(`?list-type=2&prefix=radar/&start-after=radar/${day.replaceAll('-', '/')}/${from.slice(0, 16).replace(/\D/g, '')}`)).text());
+  if (!found.length) throw new Error('Radar: nothing in the last two hours');
+  return found.slice(-5);
+}
+
+async function picture({ key, time }, place) {
+  const [{ File }, file] = await Promise.all([import('./hdf5.js'), ask(key).then((r) => r.arrayBuffer())]);
+  const data = new File(file, 'r').get('dataset1/data1/data');
+  if (data.shape[1] !== WIDE) throw new Error('Radar: the picture has a new size');
+  const rates = data.value, canvas = document.createElement('canvas'), { x, y, w, h } = CROP;
+  canvas.width = w; canvas.height = h;
+  const c = canvas.getContext('2d'), image = c.createImageData(w, h);
+  const colours = new Map(STEPS.map((s) => [s, [1, 3, 5].map((i) => parseInt(s[2].slice(i, i + 2), 16))]));
+  for (let i = 0; i < w * h; i++) {
+    const rate = rates[(y + (i / w | 0)) * WIDE + x + i % w], s = step(rate);
+    if (s) image.data.set([...colours.get(s), 255], i * 4);
+    else if (rate < 0) image.data.set([90, 105, 115, 60], i * 4); // grey: not seen, so never shown as dry
+  }
+  c.putImageData(image, 0, 0);
+  return { time, canvas, here: rainAt(rates, pixel(place.lat, place.lon)) };
+}
+
+function draw(canvas, frame, place, near, land) {
+  const at = pixel(place.lat, place.lon), box = near
+    ? { w: NEAR, h: NEAR, x: Math.min(Math.max(at.x - NEAR / 2, CROP.x), CROP.x + CROP.w - NEAR), y: Math.min(Math.max(at.y - NEAR / 2, CROP.y), CROP.y + CROP.h - NEAR) } : CROP;
+  const k = 1040 / box.w, c = canvas.getContext('2d');
+  canvas.width = 1040; canvas.height = Math.round(box.h * k);
+  const view = () => c.setTransform(k, 0, 0, k, -box.x * k, -box.y * k);
+  c.fillStyle = '#d5e0e6'; c.fillRect(0, 0, canvas.width, canvas.height);
+  view(); c.fillStyle = '#f7f9fa'; c.fill(land);
+  c.imageSmoothingEnabled = false; c.drawImage(frame.canvas, CROP.x, CROP.y);
+  c.strokeStyle = '#42545f'; c.lineWidth = 2 / k; c.stroke(land);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  const px = 1040 / (canvas.clientWidth || 520), taken = []; // one screen pixel, so names stay readable on a phone
+  const label = (text, p, mine) => {
+    const x = (p.x - box.x) * k, y = (p.y - box.y) * k, size = (mine ? 16 : 13) * px;
+    if (x < 0 || y < 0 || x > canvas.width || y > canvas.height) return;
+    c.font = `${mine ? 700 : 500} ${size}px Figtree, system-ui, sans-serif`;
+    const long = c.measureText(text).width, right = x + 8 * px + long > canvas.width, tx = right ? x - 8 * px - long : x + 8 * px;
+    const area = [Math.min(x, tx) - 4 * px, y - size, Math.max(x, tx + long) + 4 * px, y + size];
+    if (taken.some((o) => area[0] < o[2] && area[2] > o[0] && area[1] < o[3] && area[3] > o[1])) return; // would cover another name
+    taken.push(area);
+    c.beginPath(); c.arc(x, y, (mine ? 5 : 2.5) * px, 0, 7); c.fillStyle = mine ? '#d9480f' : '#13232e'; c.fill();
+    c.lineWidth = (mine ? 2 : 1) * px; c.strokeStyle = '#fff'; c.stroke();
+    c.lineWidth = 3 * px; c.lineJoin = 'round'; c.strokeText(text, tx, y + size * 0.35); c.fillStyle = '#13232e'; c.fillText(text, tx, y + size * 0.35);
+  };
+  label(place.name, at, true);
+  for (const [name, lat, lon] of CITIES) label(name, pixel(lat, lon));
+}
+
+const html = `<section class="card stack"><h1>Rain radar</h1><p id="said" role="status">Getting the radar…</p>
+<div id="map" class="stack" hidden><canvas role="img" aria-label="Map of rain from the radar"></canvas>
+<div class="key small">${STEPS.map(([, word, colour]) => `<span><svg width="18" height="18" aria-hidden="true"><rect width="18" height="18" rx="4" fill="${colour}"/></svg>${word}</span>`).join('')}</div>
+<div class="row"><button class="pill" id="zoom">Show whole UK</button><button class="pill" id="play">Play last hour</button></div>
+<label id="slide" hidden>Time<input type="range" min="0" step="1"></label></div>
+<p class="small">Shows rain or snow that has already fallen, not a forecast. Grey areas are out of radar range. Radar: <a href="https://registry.opendata.aws/met-office-uk-radar-observations/">Met Office</a>, Crown copyright, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Pictures coloured and cropped by us.</p></section>`;
+
+export async function show(main, place) {
+  main.innerHTML = html;
+  const $ = (q) => main.querySelector(q), canvas = $('canvas'), slider = $('input'), said = $('#said'), gone = () => !canvas.isConnected;
+  let near = true, frames = [], at = 0, timer;
+  try {
+    const [files, land] = await Promise.all([list(), import('./land.js').then((m) => new Path2D(m.default))]);
+    frames = [await picture(files.at(-1), place)];
+    if (gone()) return;
+    const paint = () => {
+      const f = frames[at], time = f.time.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+      draw(canvas, f, place, near, land);
+      said.textContent = `At ${time}: ${f.here.toLowerCase().replace('the radar cannot see here right now', 'the radar could not see here')}${f.here.startsWith('The') ? '' : ` at ${place.name}`}.${Date.now() - files.at(-1).time > 45 * 60e3 ? ' The radar is running late.' : ''}`;
+      slider.value = at;
+      slider.setAttribute('aria-valuetext', time);
+    };
+    $('#map').hidden = false;
+    document.fonts.ready.then(() => gone() || paint());
+    paint();
+    $('#zoom').onclick = (e) => { near = !near; e.target.textContent = near ? 'Show whole UK' : 'Show near me'; paint(); };
+    slider.oninput = () => { clearInterval(timer); at = +slider.value; paint(); };
+    $('#play').onclick = async (e) => {
+      const button = e.target;
+      clearInterval(timer);
+      if (frames.length === 1 && files.length > 1) {
+        button.disabled = true; button.textContent = 'Loading…';
+        try {
+          const older = [];
+          for (const f of files.slice(0, -1)) older.push(await picture(f, place)); // one at a time: each needs a lot of memory
+          if (gone()) return;
+          frames = [...older, ...frames];
+          slider.max = at = frames.length - 1;
+          $('#slide').hidden = false;
+        } catch (err) { console.warn(err); button.textContent = 'Could not load. Try again'; return; } finally { button.disabled = false; }
+      }
+      button.textContent = 'Play last hour';
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return paint(); // they can use the slider
+      at = 0; paint();
+      timer = setInterval(() => { if (gone() || at >= frames.length - 1) return clearInterval(timer); at++; paint(); }, 900);
+    };
+  } catch (err) {
+    console.warn(err);
+    if (!gone()) said.innerHTML = 'Could not get the radar. Try again in a few minutes, or <a href="https://weather.metoffice.gov.uk/maps-and-charts/rainfall-radar-forecast-map">see it at the Met Office</a>.';
+  }
+}

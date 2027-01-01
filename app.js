@@ -108,9 +108,18 @@ ${o.elsewhere.length ? `<details class="card"${o.here.length ? '' : ' open'}><su
 <section class="card stack"><h2>Heads-up</h2>${hints?.length ? `<ul>${hints.map((h) => `<li>${h}</li>`).join('')}</ul>` : `<p>${hints ? 'Nothing to watch out for in the next 24 hours.' : 'Could not get the forecast.'}</p>`}<p class="small">Our own hints, worked out from the forecast. Not official warnings.</p></section>`;
 }
 
+// The radar has its own file, so nobody downloads it before they ask for it.
+function radar() {
+  const main = $('main');
+  if (!data.uk) { main.innerHTML = '<section class="card"><p>We only have rain radar for the UK.</p></section>'; return; }
+  import('./radar.js').then((r) => { if (tab === 'radar') r.show(main, place); })
+    .catch((e) => { console.warn(e); main.innerHTML = '<p class="card">Could not open the radar. Try again in a few minutes.</p>'; });
+}
+
 function render() {
   const o = official();
   for (const b of nav.children) b.toggleAttribute('aria-current', b.dataset.tab === tab);
+  if (tab === 'radar') return radar();
   $('main').innerHTML = tab === 'warnings' ? warnings(o)
     : data.forecast ? (tab === 'week' ? week() : today(o))
     : `${banners(o)}<section class="card stack"><h1>Could not get the forecast</h1><p>Your internet or the forecast service may be down. Try again in a few minutes.</p><button class="pill" data-again>Try again</button></section>`;

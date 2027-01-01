@@ -1,4 +1,4 @@
-import { list, pixel, rates } from './radar.js';
+import { lightning, list, pixel, rates } from './radar.js';
 
 // Is rain or snow heading for this place? Compares two radar pictures 30 minutes apart, then follows the rain along.
 const WIDE = 1725, CELL = 4, HALF = 50, REACH = 14; // km; cells each way (200 km); the furthest move we look for (112 km/h)
@@ -50,13 +50,27 @@ export function heading(now, at, move, minutes) {
   return seen ? { share: wet / seen, rate: wet ? sum / wet : 0 } : null;
 }
 
-// Every 15 minutes for the next two hours, or null if the radar cannot tell.
+// Follows lightning along with the rain: how near it should come in two hours (km), and when it is first within 30 km.
+export function storm({ end, bolts }, at, move) {
+  let gap = Infinity, time = null;
+  for (let m = 0; m <= 120; m += 15) {
+    const d = Math.min(...bolts.map((b) => Math.hypot(b.x + move.x * m / 30 - at.x, b.y + move.y * m / 30 - at.y)));
+    if (d <= 30) time ??= end + m * 60e3;
+    gap = Math.min(gap, d);
+  }
+  return { gap: Math.min(gap, 999), time, now: time === end };
+}
+
+// Rain every 15 minutes for the next two hours, and lightning. Each is null if we cannot tell.
 export async function ahead(place) {
   const files = await list(), last = files.at(-1), first = files.find((f) => last.time - f.time === 30 * 60e3);
-  if (!first || Date.now() - last.time > 45 * 60e3) return null;
+  if (!first || Date.now() - last.time > 45 * 60e3) return { rain: null, storm: null };
+  const sky = lightning(+last.time).catch((e) => { console.warn(e); return null; });
   const before = await rates(first.key), now = await rates(last.key), at = pixel(place.lat, place.lon), move = motion(before, now, at);
-  if (!move || !heading(now, at, move, 0)) return null;
-  return [0, 15, 30, 45, 60, 75, 90, 105, 120].map((m) => ({ time: +last.time + m * 60e3, ...(heading(now, at, move, m) ?? { share: 0, rate: 0 }) }));
+  const flashes = await sky, bolts = flashes && move ? storm(flashes, at, move) : null;
+  if (!move || !heading(now, at, move, 0)) return { rain: null, storm: bolts };
+  const rain = [0, 15, 30, 45, 60, 75, 90, 105, 120].map((m) => ({ time: +last.time + m * 60e3, ...(heading(now, at, move, m) ?? { share: 0, rate: 0 }) }));
+  return { rain, storm: bolts };
 }
 
 // Runs in the background, so the page does not freeze on a slow phone.

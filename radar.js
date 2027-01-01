@@ -71,6 +71,8 @@ export function newest(xml) {
   return time + FIVE;
 }
 
+const latestSky = () => look('version=1.3.0&request=GetCapabilities', { cache: 'no-store' }).then((r) => r.text()).then(newest);
+
 // The three 5 minute pictures that end at, or last before, this time.
 export function steps(time, latest) {
   const end = Math.floor(Math.min(time, latest) / FIVE) * FIVE;
@@ -89,8 +91,8 @@ export function bolts(rgba, w) {
 }
 export const nearby = (found, at) => found.some((b) => Math.hypot(b.x - at.x, b.y - at.y) <= 30);
 
-async function lightning(time, latest) {
-  const { end, starts } = steps(time, latest), w = CROP.w / 2, h = CROP.h / 2;
+export async function lightning(time, latest = latestSky()) {
+  const { end, starts } = steps(time, await latest), w = CROP.w / 2, h = CROP.h / 2;
   if (time - end > 45 * 60e3) throw new Error('Lightning: too old');
   const c = new OffscreenCanvas(w, h).getContext('2d');
   // The same grid as the radar, in metres.
@@ -104,7 +106,7 @@ async function lightning(time, latest) {
 }
 
 async function picture({ key, time }, place, latest) {
-  const flashes = latest.then((l) => lightning(+time, l)).catch((e) => { console.warn(e); return null; });
+  const flashes = lightning(+time, latest).catch((e) => { console.warn(e); return null; });
   const rain = await rates(key), canvas = document.createElement('canvas'), { x, y, w, h } = CROP;
   canvas.width = w; canvas.height = h;
   const c = canvas.getContext('2d'), image = c.createImageData(w, h);
@@ -210,7 +212,7 @@ export async function show(main, place) {
   const $ = (q) => main.querySelector(q), canvas = $('canvas'), slider = $('input'), said = $('#said'), gone = () => !canvas.isConnected;
   const home = pixel(place.lat, place.lon);
   let near = true, view = start(home, near), frames = [], at = 0, timer, waiting = false;
-  const latest = look('version=1.3.0&request=GetCapabilities', { cache: 'no-store' }).then((r) => r.text()).then(newest);
+  const latest = latestSky();
   latest.catch(() => {}); // reported with each picture
   const clock = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
   try {

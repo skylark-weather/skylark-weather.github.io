@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { addRadar, agreement, best, bestTime, clock, headsUp, hours, kind, needs, radarSays, risks, sentence, splitWarnings, sports } from './logic.js';
-import { heading, motion } from './soon.js';
+import { addRadar, agreement, best, bestTime, clock, headsUp, hours, kind, needs, radarSays, risks, sentence, splitWarnings, sports, stormSays } from './logic.js';
+import { heading, motion, storm } from './soon.js';
 import { device } from './guide.js';
 import { CROP, keys, pixel, rainAt, zoom, bolts, nearby, newest, steps } from './radar.js';
 
@@ -121,6 +121,18 @@ assert.equal(addRadar(make(), coming(60))[1].kind, 'rain');
 assert.equal(radarSays(make(), coming(0)), 'Rain here now.');
 assert.equal(radarSays(make(), coming(999)), 'Nothing clearly heading this way in the next 2 hours.');
 assert.deepEqual(addRadar(cold, null), cold);
+
+// lightning moving 40 km east an hour, last seen at 9am UK time
+const seenAt = (x) => storm({ end: Date.UTC(2030, 5, 1, 8), bolts: [{ x, y: 900 }] }, town, { x: 20, y: 0 });
+assert.equal(stormSays(seenAt(880)), 'Seen near here. If you hear thunder, go indoors.');
+assert.equal(stormSays(seenAt(830)), 'A storm may be heading this way, from about 10:00. Plan to be indoors.');
+assert.equal(stormSays(seenAt(780)), 'Not far away. It might reach you, so keep checking.');
+assert.equal(stormSays(seenAt(980)), 'None seen heading this way.');
+assert.equal(stormSays(storm({ end: 1, bolts: [] }, town, move)), 'None seen heading this way.');
+assert.equal(stormSays(null), 'Could not check.');
+assert.equal(risks(addRadar(make(), null, seenAt(830)))[1][1], 'Likely from 10am');
+assert.equal(sentence(addRadar(make(), null, seenAt(830))), 'Cool and dry until 10am, then thunderstorms until midday.');
+assert.equal(risks(addRadar(make(), null, seenAt(980)))[1][1], 'Unlikely');
 
 // lightning
 assert.equal(newest('<Dimension name="time" default="2026-08-28T15:00:00Z" units="ISO8601">'), Date.UTC(2026, 7, 28, 15, 5));

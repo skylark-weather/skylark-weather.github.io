@@ -1,4 +1,4 @@
-import { KIND, addRadar, agreement, best, clock, headsUp, hours, kind, mph, needs, radarSays, risks, sentence, splitWarnings, sports } from './logic.js';
+import { KIND, addRadar, agreement, best, clock, headsUp, hours, kind, mph, needs, radarSays, risks, sentence, splitWarnings, sports, stormSays } from './logic.js';
 
 const $ = (id) => document.getElementById(id), nav = document.querySelector('nav');
 const MODELS = ['ukmo_seamless', 'ecmwf_ifs025', 'icon_seamless', 'gfs_seamless'];
@@ -47,7 +47,7 @@ async function load() {
   if (!uk || !forecast) return;
   const soon = await radarAhead(); // slower, so the page does not wait for it
   if (mine !== turn) return;
-  data.soon = soon;
+  data.soon = soon?.rain ?? null; data.storm = soon?.storm ?? null;
   if (tab === 'today') render();
 }
 
@@ -62,7 +62,7 @@ async function radarAhead() {
   // Some browsers cannot do it in the background: try once more here.
   return found === false ? maybe(import('./soon.js').then((m) => m.ahead(place))) : found;
 }
-const next = () => addRadar(hours(data.forecast), data.soon);
+const next = () => addRadar(hours(data.forecast), data.soon, data.storm);
 
 // What we know about official warnings. "Could not check" must never look like "no warnings".
 function official() {
@@ -96,7 +96,7 @@ function today(o) {
 <section class="sky ${k}"><h1>${sentence(hs)}</h1>
 <div class="now"><div><span class="temp">${deg(c.temperature_2m)}</span><span>Feels like ${deg(c.apparent_temperature)}<br><span class="nowrap">High ${deg(d.temperature_2m_max[0])},</span> <span class="nowrap">low ${deg(d.temperature_2m_min[0])}</span></span></div>${svg(k)}</div>
 ${sure ? `<p class="sure"><b>${sure.word}.</b> ${sure.why}</p>` : ''}
-${data.uk ? `<p class="sure" role="status"><b>Radar:</b> ${data.soon === undefined ? 'checking what is coming…' : radarSays(hs, data.soon)}</p>` : ''}</section>
+${data.uk ? `<p class="sure" role="status"><b>Radar:</b> ${data.soon === undefined ? 'checking what is coming…' : radarSays(hs, data.soon)}${data.soon === undefined ? '' : `<br><b>Lightning:</b> ${stormSays(data.storm)}`}</p>` : ''}</section>
 <section class="card"><h2>Next 24 hours</h2><div class="hours" tabindex="0" role="group" aria-label="Next 24 hours, swipe sideways">${hs.slice(0, 24).map((h, i) => `<div><span class="small">${i ? clock(h.time) : 'Now'}</span><span class="blue">${svg(h.kind)}</span><b>${deg(h.temp)}</b><span class="small">${h.chance}%<br>rain</span></div>`).join('')}</div></section>
 <section class="card"><h2>Risks in the next 24 hours</h2>${list(risks(hs, o.here, !unseen))}<p class="small">Our own estimate, not official warnings.</p></section>
 <div class="two"><section class="card"><h2>Do I need…</h2>${list(needs(hs))}</section><section class="card"><h2>Best time for…</h2>${list(best(hs, unseen))}${note}</section></div>

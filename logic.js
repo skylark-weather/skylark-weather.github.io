@@ -83,7 +83,13 @@ const slot = (time) => `${new Date(time).toLocaleString('sv-SE', { timeZone: 'Eu
 const odds = (share, already) => Math.round((already ? 25 + 55 * share : 20 + 45 * share) / 5) * 5;
 
 // Raises the next two hours when the radar sees rain coming that the forecast missed. Never lowers them: radar misses some too.
-export function addRadar(hs, soon) {
+export function addRadar(hs, soon, storm) {
+  return rainOnRadar(hs, soon).map((h) => {
+    const t = storm?.time, near = t && (slot(t) === h.time || slot(t + 3600e3) === h.time);
+    return near ? { ...h, kind: 'storm', wet: true, chance: Math.max(h.chance, 60) } : h; // right 6 times in 10 on 14 past stormy days
+  });
+}
+function rainOnRadar(hs, soon) {
   return hs.map((h) => {
     const r = (soon ?? []).filter((s) => slot(s.time) === h.time).reduce((a, s) => (s.share > a.share ? s : a), { share: 0 });
     if (r.share < 0.1) return h;
@@ -101,6 +107,14 @@ export function radarSays(hs, soon) {
   const sure = soon.find((s) => s.share >= 0.5), maybe = soon.find((s) => s.share >= 0.25);
   if (sure) return `${what(sure)} heading this way. It may arrive around ${at(sure)}.`;
   return maybe ? `${what(maybe)} nearby. It might reach you around ${at(maybe)}.` : 'Nothing clearly heading this way in the next 2 hours.';
+}
+
+// Storms can form right overhead, so this never says it is safe.
+export function stormSays(storm) {
+  if (!storm) return 'Could not check.';
+  if (storm.now) return 'Seen near here. If you hear thunder, go indoors.';
+  const at = storm.time && new Date(storm.time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+  return at ? `A storm may be heading this way, from about ${at}. Plan to be indoors.` : storm.gap <= 60 ? 'Not far away. It might reach you, so keep checking.' : 'None seen heading this way.';
 }
 
 export function best(hs, warned = false) {

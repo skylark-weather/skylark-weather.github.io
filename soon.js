@@ -37,8 +37,8 @@ export function motion(before, now, at) {
 }
 
 // The share of the area that should be over the place in so many minutes that has rain in it, and how hard it falls.
-export function heading(now, at, move, minutes) {
-  const k = minutes / 30, cx = Math.round(at.x - move.x * k), cy = Math.round(at.y - move.y * k), r = Math.round(3 + minutes / 15);
+export function heading(now, at, move, minutes, r = Math.round(3 + minutes / 15)) {
+  const k = minutes / 30, cx = Math.round(at.x - move.x * k), cy = Math.round(at.y - move.y * k);
   let wet = 0, seen = 0, sum = 0;
   for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
     if (x * x + y * y > r * r || cx + x < 0 || cx + x >= WIDE) continue;
@@ -69,7 +69,7 @@ export async function ahead(place) {
   const before = await rates(first.key), now = await rates(last.key), at = pixel(place.lat, place.lon), move = motion(before, now, at);
   const flashes = await sky, bolts = flashes && move ? storm(flashes, at, move) : null;
   if (!move || !heading(now, at, move, 0)) return { rain: null, storm: bolts };
-  const rain = [0, 15, 30, 45, 60, 75, 90, 105, 120].map((m) => ({ time: +last.time + m * 60e3, ...(heading(now, at, move, m) ?? { share: 0, rate: 0 }) }));
+  const rain = [0, 15, 30, 45, 60, 75, 90, 105, 120].map((m) => ({ time: +last.time + m * 60e3, ...(heading(now, at, move, m) ?? { share: 0, rate: 0 }), near: heading(now, at, move, m, 30)?.share ?? 0 }));
   return { rain, storm: bolts };
 }
 

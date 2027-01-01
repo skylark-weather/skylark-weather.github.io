@@ -1,4 +1,4 @@
-import { KIND, addRadar, agreement, best, clock, headsUp, hours, kind, mph, needs, radarSays, risks, sentence, splitWarnings, sports, stormSays } from './logic.js';
+import { KIND, addRadar, agreement, best, clock, dayOf, headsUp, hours, kind, mph, needs, radarSays, risks, sentence, splitWarnings, sports, stormSays } from './logic.js';
 
 const $ = (id) => document.getElementById(id), nav = document.querySelector('nav');
 const MODELS = ['ukmo_seamless', 'ecmwf_ifs025', 'icon_seamless', 'gfs_seamless'];
@@ -36,7 +36,7 @@ async function load() {
   const [forecast, models, warnings, floods] = await Promise.all([
     maybe(get(api, { ...at, forecast_days: 7, current: 'temperature_2m,apparent_temperature,weather_code,wind_gusts_10m,is_day',
       hourly: 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_gusts_10m,uv_index,snowfall,cape,wet_bulb_temperature_2m,is_day',
-      daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset' })),
+      daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset' })),
     maybe(get(api, { ...at, forecast_days: 7, models: MODELS.join(), daily: 'temperature_2m_max,precipitation_sum' })),
     uk ? maybe(get('warnings.json')) : null,
     uk && place.admin1 === 'England' ? maybe(get('https://environment.data.gov.uk/flood-monitoring/id/floods', { lat: place.lat, long: place.lon, dist: 10 })) : null,
@@ -107,9 +107,9 @@ ${data.uk ? `<p class="sure" role="status"><b>Radar:</b> ${data.soon === undefin
 function week() {
   const d = data.forecast.daily;
   return `<section class="card"><h1>7 days</h1><p class="small">Tap a day for more.</p>${d.time.map((t, i) => {
-    const k = kind(d.weather_code[i], d.wind_gusts_10m_max[i]), a = data.models && agreement(data.models.daily, MODELS, i);
+    const { kind: k, text } = dayOf(data.forecast, i), a = data.models && agreement(data.models.daily, MODELS, i);
     const name = i ? new Date(t + 'T12:00Z').toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }) : 'Today';
-    return `<details class="day"><summary><b>${name}</b><span class="blue">${svg(k)}</span><span class="nowrap"><b>${deg(d.temperature_2m_max[i])}</b> ${deg(d.temperature_2m_min[i])}</span><span class="small">${a ? a.word : ''}</span></summary><p>${KIND[k]}. Rain: ${d.precipitation_probability_max[i] ?? 0}% chance, about ${d.precipitation_sum[i]} mm.${d.snowfall_sum?.[i] >= 0.5 ? ` Snow: about ${Math.round(d.snowfall_sum[i])} cm.` : ''} Gusts up to ${mph(d.wind_gusts_10m_max[i])} mph. ${a ? a.why : ''}</p></details>`;
+    return `<details class="day"><summary><b>${name}</b><span class="blue">${svg(k)}</span><span class="nowrap"><b>${deg(d.temperature_2m_max[i])}</b> ${deg(d.temperature_2m_min[i])}</span><span class="small">${a ? a.word : ''}</span></summary><p>${text} Gusts up to ${mph(d.wind_gusts_10m_max[i])} mph. ${a ? a.why : ''}</p></details>`;
   }).join('')}</section>`;
 }
 

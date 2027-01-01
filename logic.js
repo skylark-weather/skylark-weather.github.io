@@ -194,6 +194,20 @@ export function headsUp(hs) {
 }
 
 // How many separate forecasts agree about one day: dry or wet, and the high within 2 degrees.
+// One day of the week in words. The service's own daily code is the day's worst hour, so 4% drizzle would show as a rainy day.
+export function dayOf(f, i) {
+  const d = f.daily, h = f.hourly, chance = d.precipitation_probability_max[i] ?? 0, mm = d.precipitation_sum[i] ?? 0, gust = d.wind_gusts_10m_max[i];
+  const all = h.time.flatMap((t, n) => (t.startsWith(d.time[i]) ? [{ time: t, snow: h.snowfall?.[n] ?? 0, day: h.is_day[n], kind: kind(h.weather_code[n], h.wind_gusts_10m[n], h.is_day[n]) }] : []));
+  const cm = all.reduce((a, x) => a + x.snow, 0), snowy = all.filter((x) => x.snow > 0), count = {};
+  for (const x of all) if (x.day && !['rain', 'snow', 'storm'].includes(x.kind)) count[x.kind] = (count[x.kind] ?? 0) + 1;
+  const dry = Object.keys(count).sort((a, b) => count[b] - count[a])[0] ?? 'cloud'; // what most daylight hours are like
+  const wet = chance >= 40 && mm >= 0.2, mostly = cm / 0.7 * 2 > mm; // 0.7 cm of snow for each 1 mm of water, as the forecast service counts it
+  const look = wet ? (all.some((x) => x.kind === 'storm') ? 'storm' : mostly ? 'snow' : 'rain') : gust >= 60 ? 'wind' : dry;
+  const text = [`${KIND[look]}${wet && chance < 60 ? ' possible' : ''}.`, `${chance}% chance of rain${cm ? ' or snow' : ''}${mm >= 0.1 ? `, ${mm < 1 ? 'less than 1' : `about ${Math.round(mm)}`} mm` : ''}.`];
+  if (cm) text.push(cm < 0.5 ? `A little snow possible around ${clock(snowy[0].time)}.` : `Snow possible from ${clock(snowy[0].time)}, about ${Math.round(cm)} cm if it settles.`);
+  return { kind: look, text: text.join(' ') };
+}
+
 export function agreement(daily, models, i) {
   const all = models.map((m) => ({ high: daily[`temperature_2m_max_${m}`]?.[i], mm: daily[`precipitation_sum_${m}`]?.[i] }))
     .filter((x) => x.high != null && x.mm != null);

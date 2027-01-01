@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { addRadar, agreement, best, bestTime, clock, headsUp, hours, kind, needs, radarSays, risks, sentence, splitWarnings, sports, stormSays } from './logic.js';
+import { addRadar, agreement, best, bestTime, clock, dayOf, headsUp, hours, kind, needs, radarSays, risks, sentence, splitWarnings, sports, stormSays } from './logic.js';
 import { heading, motion, storm } from './soon.js';
 import { device } from './guide.js';
 import { CROP, keys, pixel, rainAt, zoom, bolts, nearby, newest, steps } from './radar.js';
@@ -104,6 +104,18 @@ assert.equal(zoom(view, 260, 1, 0, 0, 0.1, 0).x, 580);
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
 assert.deepEqual([device(MAC, 5), device('iPhone', 5), device('Linux; Android 15', 5), device('Windows NT 10.0', 10), device(MAC, 0)],
   ['iPhone or iPad', 'iPhone or iPad', 'Android', 'Windows', 'Windows']);
+// a day of the week: what most of it is like, not its worst hour
+const dayWith = (chance, mm, change = () => ({})) => {
+  const all = [...Array(24).keys()].map((i) => ({ code: 3, snow: 0, gust: 10, ...change(i) }));
+  return dayOf({ daily: { time: ['2030-01-06'], precipitation_probability_max: [chance], precipitation_sum: [mm], wind_gusts_10m_max: [Math.max(...all.map((x) => x.gust))] },
+    hourly: { time: all.map((_, i) => `2030-01-06T${String(i).padStart(2, '0')}:00`), snowfall: all.map((x) => x.snow), weather_code: all.map((x) => x.code), wind_gusts_10m: all.map((x) => x.gust), is_day: all.map((_, i) => +(i > 7 && i < 16)) } }, 0);
+};
+assert.deepEqual(dayWith(4, 0.3, (i) => (i === 9 ? { code: 51 } : {})), { kind: 'cloud', text: 'Cloudy. 4% chance of rain, less than 1 mm.' });
+assert.deepEqual(dayWith(45, 1.95, (i) => (i === 17 ? { code: 73, snow: 0.32 } : i > 18 ? { code: 51 } : {})), { kind: 'rain', text: 'Rain possible. 45% chance of rain or snow, about 2 mm. A little snow possible around 5pm.' });
+assert.deepEqual(dayWith(80, 4, (i) => (i > 9 && i < 14 ? { code: 73, snow: 0.7 } : {})), { kind: 'snow', text: 'Snow. 80% chance of rain or snow, about 4 mm. Snow possible from 10am, about 3 cm if it settles.' });
+assert.equal(dayWith(0, 0, () => ({ code: 0 })).text, 'Sunny. 0% chance of rain.');
+assert.equal(dayWith(10, 0, () => ({ gust: 70 })).kind, 'wind');
+
 // rain on its way: one band 80 km west, moving 20 km east every 30 minutes
 const band = (left) => { const r = new Float32Array(1725 * 2175); for (let y = 700; y < 1100; y++) r.fill(2, y * 1725 + left, y * 1725 + left + 30); return r; };
 const town = { x: 900, y: 900 }, move = motion(band(790), band(810), town);

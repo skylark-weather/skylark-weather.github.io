@@ -41,7 +41,7 @@ assert.equal(Object.fromEntries(best(make(), true)).Driving, 'See the warning fi
 assert.deepEqual(Object.fromEntries(needs(make((i) => ({ ...rain, gust: 80 })))), { Coat: 'Yes, waterproof', Umbrella: 'No, too windy', 'Sun cream': 'No', 'Ice scraper': 'No' });
 const risk = (change, w) => Object.fromEntries(risks(make(change), w)), sport = (change) => Object.fromEntries(sports(make(change)));
 assert.deepEqual(risk(), { Snow: 'Unlikely', Thunderstorms: 'Unlikely', 'Strong wind': 'Unlikely' });
-assert.equal(risk((i) => (i >= 18 && i < 22 ? { ...rain, code: 73, snow: 0.7, temp: 0 } : {})).Snow, 'Likely from 6pm, about 3 cm');
+assert.equal(risk((i) => (i >= 18 && i < 22 ? { ...rain, code: 73, snow: 0.7, temp: 0 } : {})).Snow, 'Likely from 6pm, about 3 cm if it settles');
 assert.equal(risk((i) => (i === 18 ? { ...rain, temp: 1 } : {})).Snow, 'Possible from 6pm');
 assert.equal(risk((i) => (i === 15 ? { ...rain, cape: 900 } : {})).Thunderstorms, 'Possible from 3pm');
 assert.equal(risk((i) => (i === 15 ? { ...rain, code: 95 } : {})).Thunderstorms, 'Likely from 3pm');
@@ -115,10 +115,12 @@ assert.equal(heading(new Float32Array(1725 * 2175).fill(-1), town, move, 0), nul
 const coming = (from) => Array.from({ length: 9 }, (_, i) => ({ time: Date.UTC(2030, 5, 1, 8, i * 15), share: i * 15 >= from ? 0.9 : 0, rate: 1 }));
 const cold = make(() => ({ temp: 0 })), seen = addRadar(cold, coming(60));
 assert.deepEqual(seen.slice(0, 4).map((h) => h.chance), [0, 60, 60, 0]);
-assert.equal(risks(seen)[0][1], 'Likely from 10am, about 1 cm');
-assert.equal(radarSays(cold, coming(60)), 'Snow heading this way. It may arrive around 10:00.');
+assert.equal(risks(seen)[0][1], 'Likely from 10am, about 1 cm if it settles');
+assert.equal(radarSays(cold, coming(60)), 'Snow or sleet heading this way. It may arrive around 10:00.');
 assert.equal(addRadar(make(), coming(60))[1].kind, 'rain');
 assert.equal(radarSays(make(), coming(0)), 'Rain here now.');
+assert.equal(radarSays(make(() => ({ temp: 1 })), coming(0)), 'Rain, sleet or snow here now.');
+assert.equal(addRadar(make(() => ({ temp: 1 })), coming(0))[0].kind, 'rain');
 assert.equal(radarSays(make(), coming(999)), 'Nothing clearly heading this way in the next 2 hours.');
 assert.deepEqual(addRadar(cold, null), cold);
 

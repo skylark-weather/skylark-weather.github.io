@@ -132,11 +132,17 @@ assert.equal(radarSays(cold, coming(60)), 'Snow or sleet heading this way. It ma
 assert.equal(addRadar(make(), coming(60))[1].kind, 'rain');
 assert.equal(radarSays(make(), coming(0)), 'Rain here now.');
 assert.equal(radarSays(make(() => ({ temp: 1 })), coming(0)), 'Rain, sleet or snow here now.');
-assert.equal(addRadar(make(() => ({ temp: 1 })), coming(0))[0].kind, 'rain');
+assert.equal(addRadar(make(() => ({ temp: 1 })), coming(0))[0].kind, 'sleet');
 assert.equal(radarSays(make(), coming(999)), 'Nothing clearly heading this way in the next 2 hours.');
 assert.deepEqual(addRadar(cold, null), cold);
 assert.equal(radarSays(cold, coming(999).map((s) => ({ ...s, near: 0.1 }))), 'Snow or sleet passing close by. It could still reach you, so keep checking.');
 assert.ok(heading(band(810), { x: 860, y: 900 }, { x: 0, y: 0 }, 0, 30).share > 0.05 && heading(band(810), { x: 860, y: 900 }, { x: 0, y: 0 }, 0).share === 0);
+
+// what an eye witness saw as snow: the headline may not call it plain rain this near freezing
+const near0 = make((i) => (i < 12 ? { ...rain, temp: 1.2 } : {}));
+assert.equal(near0[0].kind, 'sleet');
+assert.equal(sentence(near0), 'Rain, sleet or snow until midday, then dry.');
+assert.equal(addRadar(make(() => ({ temp: 1.2 })), coming(0))[0].kind, 'sleet');
 
 // lightning moving 40 km east an hour, last seen at 9am UK time
 const seenAt = (x) => storm({ end: Date.UTC(2030, 5, 1, 8), bolts: [{ x, y: 900 }] }, town, { x: 20, y: 0 });

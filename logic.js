@@ -1,6 +1,6 @@
 // Turns forecast numbers into plain words. No page code here, so test.js can check it.
 export const KIND = {
-  sun: 'Sunny', part: 'Sunny spells', cloud: 'Cloudy', fog: 'Fog', rain: 'Rain', snow: 'Snow',
+  sun: 'Sunny', part: 'Sunny spells', cloud: 'Cloudy', fog: 'Fog', rain: 'Rain', sleet: 'Rain, sleet or snow', snow: 'Snow',
   storm: 'Thunderstorms', wind: 'Windy', moon: 'Clear night',
 };
 
@@ -17,6 +17,10 @@ export function kind(code, gust = 0, day = 1) {
 }
 
 // The next 36 hours, starting with the hour we are in.
+// Wet-bulb temperature, tested on 400,000 UK station reports of rain, sleet or snow (2021, 2023 to 2025). Up to SNOW,
+// about seven in ten were snow or sleet. Above MIXED, 99 in 100 were rain. Forecast temperatures are less exact than these.
+const SNOW = 0.5, MIXED = 1.5;
+
 export function hours(f) {
   const h = f.hourly, from = h.time.indexOf(f.current.time.slice(0, 13) + ':00');
   if (from < 0) throw new Error('The forecast does not cover now');
@@ -26,7 +30,7 @@ export function hours(f) {
       mm: h.precipitation[i], gust: h.wind_gusts_10m[i], uv: h.uv_index[i] ?? 0, snow: h.snowfall?.[i] ?? 0, cape: h.cape?.[i] ?? 0, bulb: h.wet_bulb_temperature_2m?.[i] ?? h.temperature_2m[i], day: h.is_day[i],
       kind: kind(h.weather_code[i], h.wind_gusts_10m[i], h.is_day[i]),
     };
-    return { ...x, wet: x.mm >= 0.1 && x.chance >= 40 };
+    return { ...x, kind: x.kind === 'rain' && x.bulb <= MIXED ? 'sleet' : x.kind, wet: x.mm >= 0.1 && x.chance >= 40 };
   });
 }
 
@@ -48,7 +52,7 @@ export function sentence(hs) {
     const sunny = next.filter((h) => h.kind === 'sun' || h.kind === 'part').length >= 4;
     return `${feel} and dry for the next 12 hours${sunny ? ', with some sun' : ''}.${windy}`;
   }
-  const what = wet.some((h) => h.kind === 'storm') ? 'thunderstorms' : wet.some((h) => h.kind === 'snow') ? 'snow' : 'rain';
+  const what = wet.some((h) => h.kind === 'storm') ? 'thunderstorms' : wet.every((h) => h.kind === 'snow') ? 'snow' : wet.some((h) => ['snow', 'sleet'].includes(h.kind)) ? 'rain, sleet or snow' : 'rain';
   const What = what[0].toUpperCase() + what.slice(1);
   if (!changes.length) return `${feel}, with ${what} for the next 12 hours.${windy}`;
   const at = clock(changes[0].time);
@@ -77,10 +81,6 @@ const icy = (hs, i) => hs[i].temp <= 1 && hs.slice(Math.max(0, i - 6), i + 1).so
 const span = (list) => list.length ? `${clock(list[0].time)}${list.length > 1 ? ` to ${clock(list.at(-1).time)}` : ''}` : '';
 
 // A forecast must never say "go" while an official warning says "take care".
-// Wet-bulb temperature, tested on 400,000 UK station reports of rain, sleet or snow (2021, 2023 to 2025). Up to SNOW,
-// about seven in ten were snow or sleet. Above MIXED, 99 in 100 were rain. Forecast temperatures are less exact than these.
-const SNOW = 0.5, MIXED = 1.5;
-
 // The start of the hour, UK time, written as the forecast writes it.
 const slot = (time) => `${new Date(time).toLocaleString('sv-SE', { timeZone: 'Europe/London' }).slice(0, 13).replace(' ', 'T')}:00`;
 // How often it really was wet, tested on 64 past dates: 30% to 80% if it is raining already, 25% to 65% if it still has to arrive.
@@ -99,7 +99,7 @@ function rainOnRadar(hs, soon) {
     if (r.share < 0.1) return h;
     const chance = Math.max(h.chance, odds(r.share, soon[0].share >= 0.5)), mm = Math.max(h.mm, r.rate * r.share), wet = mm >= 0.1 && chance >= 40, snowy = wet && h.bulb <= SNOW;
     return { ...h, chance, mm, wet, radar: true, snow: snowy ? Math.max(h.snow, mm * 0.7) : h.snow,
-      kind: !wet || ['storm', 'snow'].includes(h.kind) ? h.kind : snowy ? 'snow' : 'rain' };
+      kind: !wet || ['storm', 'snow'].includes(h.kind) ? h.kind : snowy ? 'snow' : h.bulb <= MIXED ? 'sleet' : 'rain' };
   });
 }
 
@@ -125,7 +125,7 @@ export function stormSays(storm) {
 }
 
 export function best(hs, warned = false) {
-  const safe = (h) => !['storm', 'snow', 'fog'].includes(h.kind) && h.gust < 60 && !icy(hs, hs.indexOf(h));
+  const safe = (h) => !['storm', 'snow', 'sleet', 'fog'].includes(h.kind) && h.gust < 60 && !icy(hs, hs.indexOf(h));
   return [
     ['A walk', warned ? 'See the warning first' : bestTime(hs, (h) => h.day && !h.wet && !stormy(h) && h.gust < 50 && h.uv < 6)],
     ['Washing outside', bestTime(hs, (h) => h.day && !h.wet && h.chance < 30 && h.temp > 5 && h.gust < 60, 3)],

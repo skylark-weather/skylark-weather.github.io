@@ -46,7 +46,7 @@ div.warn, details.warn { display: block; }
 .sky { border-radius: 1.75rem; padding: 1.6rem; display: flex; flex-direction: column; gap: 1.1rem; background: #d3e3ec; color: #13232e; }
 .sky h1 { font-size: clamp(1.7rem, 5vw, 2.1rem); text-wrap: balance; }
 .sky.sun, .sky.part { background: #b5ddf2; }
-.sky.rain, .sky.storm, .sky.wind, .sky.moon { background: #26384a; color: #fff; }
+.sky.rain, .sky.sleet, .sky.storm, .sky.wind, .sky.moon { background: #26384a; color: #fff; }
 .now { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
 .now > div { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .5rem .75rem; min-width: 0; }
 .now .temp { font-size: clamp(4.5rem, 13vw, 6.5rem); font-weight: 600; line-height: .85; letter-spacing: -.05em; }

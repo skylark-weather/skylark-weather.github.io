@@ -9,6 +9,7 @@ const DRAW = {
   part: 'M8 20a3.500 3.500 0 0 1-.4-7A5.300 5.300 0 0 1 18 12.500a3.800 3.800 0 0 1 0 7.500zM5 10a4.500 4.500 0 0 1 8-3.500M9 1v1.500M2.500 3.500l1 1M1 10h1.500M15.500 3.500l-1 1',
   rain: 'M7 14a4 4 0 0 1-.5-8A6 6 0 0 1 18 5.500a4.300 4.300 0 0 1 0 8.500zM8 18v3M12 18v4M16 18v3',
   storm: 'M7 14a4 4 0 0 1-.5-8A6 6 0 0 1 18 5.500a4.300 4.300 0 0 1 0 8.500zM13 13l-3 5h4l-3 5',
+  sleet: 'M7 14a4 4 0 0 1-.5-8A6 6 0 0 1 18 5.5a4.3 4.3 0 0 1 0 8.5zM7.5 18v4M15 17v6M12.4 18.5l5.2 3M17.6 18.5l-5.2 3',
   snow: 'M12 2v20M3.300 7l17.400 10M20.700 7L3.300 17M9 3.500l3 3l3-3M9 20.500l3-3l3 3',
   fog: 'M4 8h16M2 12h18M5 16h17M3 20h14', wind: 'M2 9h12a3 3 0 1 0-3-3M2 14h17a3 3 0 1 1-3 3M2 19h8',
   moon: 'M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z', warn: 'M12 3L2 21h20zM12 10v5M12 18v.01',
@@ -89,7 +90,7 @@ function banners(o) {
 }
 
 function today(o) {
-  const f = data.forecast, hs = next(), d = f.daily, c = f.current, k = kind(c.weather_code, c.wind_gusts_10m, c.is_day);
+  const f = data.forecast, hs = next(), d = f.daily, c = f.current, k = hs[0].radar || hs[0].kind === 'sleet' ? hs[0].kind : kind(c.weather_code, c.wind_gusts_10m, c.is_day);
   const sure = data.models && agreement(data.models.daily, MODELS, 0), unseen = ids(o).some((id) => !opened.includes(id));
   const note = ids(o).length && !unseen ? '<p class="small">There is an official warning here. These times do not allow for it.</p>' : '';
   return `${banners(o)}
@@ -97,7 +98,7 @@ function today(o) {
 <div class="now"><div><span class="temp">${deg(c.temperature_2m)}</span><span>Feels like ${deg(c.apparent_temperature)}<br><span class="nowrap">High ${deg(d.temperature_2m_max[0])},</span> <span class="nowrap">low ${deg(d.temperature_2m_min[0])}</span></span></div>${svg(k)}</div>
 ${sure ? `<p class="sure"><b>${sure.word}.</b> ${sure.why}</p>` : ''}
 ${data.uk ? `<p class="sure" role="status"><b>Radar:</b> ${data.soon === undefined ? 'checking what is coming…' : radarSays(hs, data.soon)}${data.soon === undefined ? '' : `<br><b>Lightning:</b> ${stormSays(data.storm)}`}</p>` : ''}</section>
-<section class="card"><h2>Next 24 hours</h2><div class="hours" tabindex="0" role="group" aria-label="Next 24 hours, swipe sideways">${hs.slice(0, 24).map((h, i) => `<div><span class="small">${i ? clock(h.time) : 'Now'}</span><span class="blue">${svg(h.kind)}</span><b>${deg(h.temp)}</b><span class="small">${h.chance}%<br>rain</span></div>`).join('')}</div></section>
+<section class="card"><h2>Next 24 hours</h2><div class="hours" tabindex="0" role="group" aria-label="Next 24 hours, swipe sideways">${hs.slice(0, 24).map((h, i) => `<div><span class="small">${i ? clock(h.time) : 'Now'}</span><span class="blue">${svg(h.kind)}</span><b>${deg(h.temp)}</b><span class="small">${h.chance}%<br>${h.bulb <= 1.5 ? 'rain or snow' : 'rain'}</span></div>`).join('')}</div></section>
 <section class="card"><h2>Risks in the next 24 hours</h2>${list(risks(hs, o.here, !unseen))}<p class="small">Our own estimate, not official warnings.</p></section>
 <div class="two"><section class="card"><h2>Do I need…</h2>${list(needs(hs))}</section><section class="card"><h2>Best time for…</h2>${list(best(hs, unseen))}${note}</section></div>
 <section class="card sport"><h2>Best time for sport</h2>${unseen ? '<p>There is an official warning here. <button class="link" data-tab="warnings">See it first</button></p>' : list(sports(hs)) + note}<p class="small">Daylight hours only. Check with your club or venue too.</p></section>

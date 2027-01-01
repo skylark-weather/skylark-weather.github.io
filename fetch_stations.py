@@ -33,15 +33,18 @@ def report(text):
                 "what": ("sleet" if re.search("RA|DZ", row[WEATHER]) else "snow") if snowy else None, "temp": round(float(row[TEMP]), 1)}
 
 
-def newest():
-    since = datetime.now(timezone.utc) - timedelta(minutes=100)
-    files = re.findall(r"<Key>(\d[^<]+\.csv)</Key>", get(f"?list-type=2&start-after={since:%Y%m%d%H%M}"))
-    last = max(f.split("/")[0] for f in files)
-    return [f for f in files if f.startswith(last)]
+def newest(files):
+    """Each station's newest file. The hours arrive bit by bit, so the newest hour alone may hold only a few stations."""
+    return list({f.split("/")[1].split("_automatic_")[0]: f for f in sorted(files)}.values())
+
+
+def recent():
+    since = datetime.now(timezone.utc) - timedelta(minutes=130)
+    return re.findall(r"<Key>(\d[^<]+\.csv)</Key>", get(f"?list-type=2&start-after={since:%Y%m%d%H%M}"))
 
 
 if __name__ == "__main__":
-    files = newest()
+    files = newest(recent())
     with ThreadPoolExecutor(16) as pool:
         seen = [r for r in pool.map(lambda f: report(get(f)), files) if r]
     Path(sys.argv[1]).write_text(json.dumps(seen))

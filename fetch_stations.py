@@ -1,4 +1,4 @@
-"""Saves which Met Office stations saw snow or sleet in their newest hour as stations.json.
+"""Saves the newest hour from every Met Office station, its temperature and any snow or sleet, as stations.json.
 
 Done once here for everyone, so no visitor has to download 260 files or say where they are.
 """
@@ -23,13 +23,14 @@ def get(path):
 
 
 def report(text):
-    """The last snow or sleet in one station's file, or None. Codes are like -SN, SHSN and RASN; BLSN is only blown about."""
-    for row in reversed(list(csv.DictReader(io.StringIO(text), delimiter="|"))):
-        code = row[WEATHER] or ""
-        if re.search(r"(?<!BL)(?<!DR)SN", code) and row[TEMP]:
-            name = re.sub(r"( No ?\d+)?( B)? Automatic Weather Station$", "", row["name"])
-            return {"name": name, "lat": float(row["latitude"]), "lon": float(row["longitude"]), "time": row["timestep"],
-                    "what": "sleet" if re.search("RA|DZ", code) else "snow", "temp": round(float(row[TEMP]), 1)}
+    """The last snow or sleet in one station's file, else its newest temperature, or None. Codes are like -SN, SHSN and RASN; BLSN is only blown about."""
+    rows = [r for r in csv.DictReader(io.StringIO(text), delimiter="|") if r[TEMP]]
+    snowy = [r for r in rows if re.search(r"(?<!BL)(?<!DR)SN", r[WEATHER] or "")]
+    if rows:
+        row = (snowy or rows)[-1]
+        name = re.sub(r"( No ?\d+)?( B)? Automatic Weather Station$", "", row["name"])
+        return {"name": name, "lat": float(row["latitude"]), "lon": float(row["longitude"]), "time": row["timestep"],
+                "what": ("sleet" if re.search("RA|DZ", row[WEATHER]) else "snow") if snowy else None, "temp": round(float(row[TEMP]), 1)}
 
 
 def newest():
@@ -44,4 +45,4 @@ if __name__ == "__main__":
     with ThreadPoolExecutor(16) as pool:
         seen = [r for r in pool.map(lambda f: report(get(f)), files) if r]
     Path(sys.argv[1]).write_text(json.dumps(seen))
-    print(len(files), "stations read,", len(seen), "saw snow or sleet")
+    print(len(files), "stations read,", sum(bool(s["what"]) for s in seen), "saw snow or sleet")

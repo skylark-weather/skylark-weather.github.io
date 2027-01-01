@@ -1,4 +1,4 @@
-import { KIND, addRadar, agreement, best, clock, colder, dayOf, headsUp, hours, kind, mph, needs, radarSays, risks, seenSays, sentence, snowSeen, splitWarnings, sports, stormSays } from './logic.js';
+import { KIND, addRadar, agreement, best, clock, colder, dayOf, headsUp, hours, kind, mph, nearStation, needs, radarSays, risks, seenSays, sentence, splitWarnings, sports, stormSays } from './logic.js';
 
 const $ = (id) => document.getElementById(id), nav = document.querySelector('nav');
 const MODELS = ['ukmo_seamless', 'ecmwf_ifs025', 'icon_seamless', 'gfs_seamless'];
@@ -36,7 +36,7 @@ async function load() {
   const uk = place.country === 'GB';
   const [forecast, models, warnings, floods, stations] = await Promise.all([
     maybe(get(api, { ...at, forecast_days: 7, current: 'temperature_2m,apparent_temperature,weather_code,wind_gusts_10m,is_day',
-      hourly: 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_gusts_10m,uv_index,snowfall,cape,wet_bulb_temperature_2m,is_day',
+      hourly: 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_gusts_10m,uv_index,snowfall,cape,dew_point_2m,is_day',
       daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset' })),
     maybe(get(api, { ...at, forecast_days: 7, models: MODELS.join(), daily: 'temperature_2m_max,precipitation_sum' })),
     uk ? maybe(get('warnings.json')) : null,
@@ -64,7 +64,7 @@ async function radarAhead() {
   // Some browsers cannot do it in the background: try once more here.
   return found === false ? maybe(import('./soon.js').then((m) => m.ahead(place))) : found;
 }
-const seenNear = () => snowSeen(data.stations, place, hours(data.forecast));
+const seenNear = () => nearStation(data.stations, place, hours(data.forecast));
 const next = () => addRadar(colder(hours(data.forecast), seenNear()), data.soon, data.storm);
 
 // What we know about official warnings. "Could not check" must never look like "no warnings".
@@ -99,7 +99,7 @@ function today(o) {
 <section class="sky ${k}"><h1>${sentence(hs)}</h1>
 <div class="now"><div><span class="temp">${deg(c.temperature_2m)}</span><span>Feels like ${deg(c.apparent_temperature)}<br><span class="nowrap">High ${deg(d.temperature_2m_max[0])},</span> <span class="nowrap">low ${deg(d.temperature_2m_min[0])}</span></span></div>${svg(k)}</div>
 ${sure ? `<p class="sure"><b>${sure.word}.</b> ${sure.why}</p>` : ''}
-${data.uk ? `<p class="sure" role="status"><b>Radar:</b> ${data.soon === undefined ? 'checking what is coming…' : radarSays(hs, data.soon)}${data.soon === undefined ? '' : `<br><b>Lightning:</b> ${stormSays(data.storm)}`}${near ? `<br><b>Seen:</b> ${esc(seenSays(near))}` : ''}</p>` : ''}</section>
+${data.uk ? `<p class="sure" role="status"><b>Radar:</b> ${data.soon === undefined ? 'checking what is coming…' : radarSays(hs, data.soon)}${data.soon === undefined ? '' : `<br><b>Lightning:</b> ${stormSays(data.storm)}`}${near ? `<br><b>${near.what ? 'Seen' : 'Measured'}:</b> ${esc(seenSays(near))}` : ''}</p>` : ''}</section>
 <section class="card"><h2>Next 24 hours</h2><div class="hours" tabindex="0" role="group" aria-label="Next 24 hours, swipe sideways">${hs.slice(0, 24).map((h, i) => `<div><span class="small">${i ? clock(h.time) : 'Now'}</span><span class="blue">${svg(h.kind)}</span><b>${deg(h.temp)}</b><span class="small">${h.chance}%<br>${h.bulb <= 1.5 ? 'rain or snow' : 'rain'}</span></div>`).join('')}</div></section>
 <section class="card"><h2>Risks in the next 24 hours</h2>${list(risks(hs, o.here, !unseen))}<p class="small">Our own estimate, not official warnings.</p></section>
 <div class="two"><section class="card"><h2>Do I need…</h2>${list(needs(hs))}</section><section class="card"><h2>Best time for…</h2>${list(best(hs, unseen))}${note}</section></div>

@@ -21,13 +21,21 @@ export function kind(code, gust = 0, day = 1) {
 // about seven in ten were snow or sleet. Above MIXED, 99 in 100 were rain. Forecast temperatures are less exact than these.
 const SNOW = 0.5, MIXED = 1.5;
 
+// Worked out here from the dew point, because the forecast service's own wet bulb is a rough formula, about 0.35 too cold.
+export function wetBulb(temp, dew) {
+  const vapour = (t) => 6.112 * Math.exp(17.62 * t / (243.12 + t));
+  let low = dew, high = temp;
+  for (let n = 0; n < 20; n++) { const mid = (low + high) / 2; if (vapour(mid) - 0.665 * (temp - mid) > vapour(dew)) high = mid; else low = mid; }
+  return high;
+}
+
 export function hours(f) {
   const h = f.hourly, from = h.time.indexOf(f.current.time.slice(0, 13) + ':00');
   if (from < 0) throw new Error('The forecast does not cover now');
   return h.time.slice(from, from + 36).map((time, n) => {
     const i = from + n, x = {
       time, temp: h.temperature_2m[i], feels: h.apparent_temperature[i], chance: h.precipitation_probability[i] ?? 0,
-      mm: h.precipitation[i], gust: h.wind_gusts_10m[i], uv: h.uv_index[i] ?? 0, snow: h.snowfall?.[i] ?? 0, cape: h.cape?.[i] ?? 0, bulb: h.wet_bulb_temperature_2m?.[i] ?? h.temperature_2m[i], day: h.is_day[i],
+      mm: h.precipitation[i], gust: h.wind_gusts_10m[i], uv: h.uv_index[i] ?? 0, snow: h.snowfall?.[i] ?? 0, cape: h.cape?.[i] ?? 0, bulb: wetBulb(h.temperature_2m[i], h.dew_point_2m?.[i] ?? h.temperature_2m[i]), day: h.is_day[i],
       kind: kind(h.weather_code[i], h.wind_gusts_10m[i], h.is_day[i]),
     };
     return { ...x, kind: x.kind === 'rain' && x.bulb <= MIXED ? 'sleet' : x.kind, wet: x.mm >= 0.1 && x.chance >= 40 };
@@ -81,18 +89,19 @@ const icy = (hs, i) => hs[i].temp <= 1 && hs.slice(Math.max(0, i - 6), i + 1).so
 const span = (list) => list.length ? `${clock(list[0].time)}${list.length > 1 ? ` to ${clock(list.at(-1).time)}` : ''}` : '';
 
 // A forecast must never say "go" while an official warning says "take care".
-// The nearest station that saw snow or sleet lately, in air like ours (so not one on a mountain top), or undefined.
-export function snowSeen(stations, place, hs, now = Date.now()) {
+// The nearest station that saw snow or sleet lately in air like ours, else the nearest one not on a mountain top, or undefined.
+export function nearStation(stations, place, hs, now = Date.now()) {
   const km = (s) => Math.hypot((s.lat - place.lat) * 111, (s.lon - place.lon) * 111 * Math.cos(place.lat * Math.PI / 180));
-  return (stations ?? []).map((s) => ({ ...s, km: km(s) })).sort((a, b) => a.km - b.km)
-    .find((s) => s.km <= 45 && Math.abs(s.temp - hs[0].temp) <= 2 && now - Date.parse(s.time) < 3 * 3600e3);
+  const close = (stations ?? []).map((s) => ({ ...s, km: km(s) })).sort((a, b) => a.km - b.km)
+    .filter((s) => s.km <= 45 && Math.abs(s.temp - hs[0].temp) <= 5 && now - Date.parse(s.time) < 3 * 3600e3);
+  return close.find((s) => s.what && Math.abs(s.temp - hs[0].temp) <= 2) ?? close.find((s) => !s.what);
 }
 export function seenSays(s) {
   const miles = Math.round(s.km / 1.609), at = new Date(s.time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
-  return `${s.what} at the ${s.name} weather station, ${miles < 2 ? 'very close by' : `about ${miles} miles away`}, at ${at}.`;
+  return `${s.what ?? `${s.temp.toFixed(1).replace('-', '−')}°`} at the ${s.name} weather station, ${miles < 2 ? 'very close by' : `about ${miles} miles away`}, at ${at}.`;
 }
 // When one has, rain up to a wet bulb of 0.75 was snow or sleet 7 times in 10 as well, in the same 400,000 reports.
-export const colder = (hs, seen) => (seen ? hs.map((h, i) => (i < 3 && h.bulb > SNOW && h.bulb <= 0.75 ? { ...h, bulb: SNOW } : h)) : hs);
+export const colder = (hs, seen) => (seen?.what ? hs.map((h, i) => (i < 3 && h.bulb > SNOW && h.bulb <= 0.75 ? { ...h, bulb: SNOW } : h)) : hs);
 
 // The start of the hour, UK time, written as the forecast writes it.
 const slot = (time) => `${new Date(time).toLocaleString('sv-SE', { timeZone: 'Europe/London' }).slice(0, 13).replace(' ', 'T')}:00`;

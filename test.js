@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { addRadar, agreement, best, bestTime, clock, dayOf, headsUp, hours, kind, needs, radarSays, risks, sentence, splitWarnings, sports, stormSays } from './logic.js';
+import { addRadar, agreement, best, bestTime, clock, colder, dayOf, headsUp, hours, kind, needs, radarSays, risks, seenSays, sentence, snowSeen, splitWarnings, sports, stormSays } from './logic.js';
 import { heading, motion, storm } from './soon.js';
 import { device } from './guide.js';
 import { CROP, keys, pixel, rainAt, zoom, bolts, nearby, newest, steps } from './radar.js';
@@ -155,6 +155,22 @@ assert.equal(stormSays(null), 'Could not check.');
 assert.equal(risks(addRadar(make(), null, seenAt(830)))[1][1], 'Likely from 10am');
 assert.equal(sentence(addRadar(make(), null, seenAt(830))), 'Cool and dry until 10am, then thunderstorms until midday.');
 assert.equal(risks(addRadar(make(), null, seenAt(980)))[1][1], 'Unlikely');
+
+// snow seen at a public station
+const noon = Date.UTC(2030, 0, 1, 12), spot = { lat: 52, lon: -1 }, at1 = make(() => ({ ...rain, temp: 0.7 }));
+const st = { name: 'Newtown', lat: 52.1, lon: -1, time: '2030-01-01T11:40:00Z', what: 'snow', temp: 1 };
+const found = snowSeen([{ ...st, lat: 52.3, name: 'Further' }, st], spot, at1, noon);
+assert.equal(seenSays(found), 'snow at the Newtown weather station, about 7 miles away, at 11:40.');
+assert.equal(snowSeen([{ ...st, temp: -4 }, { ...st, lat: 53 }, { ...st, time: '2030-01-01T08:00:00Z' }], spot, at1, noon), undefined); // mountain, too far, too old
+assert.equal(snowSeen(null, spot, at1, noon), undefined);
+assert.equal(radarSays(at1, coming(0)), 'Rain, sleet or snow here now.');
+assert.equal(radarSays(colder(at1, found), coming(0)), 'Snow or sleet here now.');
+const stationFile = (code) => `timestep|name|longitude|latitude|air_temperature_near_surface_1_minute_mean|present_weather_1_minute_10_minute_weighted_mean\n2030-01-01T11:40:00Z|Newtown No 2 Automatic Weather Station|-1|52.1|1.04|${code}\n2030-01-01T11:41:00Z|Newtown No 2 Automatic Weather Station|-1|52.1|1|NSW`;
+const fromFile = (code) => JSON.parse(execFileSync('python3', ['-c', 'import json,sys; from fetch_stations import report; print(json.dumps(report(sys.argv[1])))', stationFile(code)]));
+assert.deepEqual(fromFile('-SHSN'), st);
+assert.equal(fromFile('RASN').what, 'sleet');
+assert.equal(fromFile('BLSN'), null);
+assert.equal(fromFile('+RA'), null);
 
 // lightning
 assert.equal(newest('<Dimension name="time" default="2026-08-28T15:00:00Z" units="ISO8601">'), Date.UTC(2026, 7, 28, 15, 5));

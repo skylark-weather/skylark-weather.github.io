@@ -10,4 +10,4 @@ The weather in plain words, with official UK warnings first. A web page: no acco
 - To put it online: Settings, Pages, Source: **GitHub Actions**. Then run "Publish app and warnings" in Actions.
 
 Forecasts: [Open-Meteo](https://open-meteo.com/), free for non-commercial use. Weather warnings: Met Office, Crown copyright.
-Flood data: Environment Agency, Open Government Licence. Rain radar: Met Office, Crown copyright, CC BY-SA 4.0. Lightning: contains modified EUMETSAT Meteosat data, CC BY 4.0. Coastline: Natural Earth. Font: Figtree, SIL Open Font License.
+Flood data: Environment Agency, Open Government Licence. Rain radar: Met Office, Crown copyright, CC BY-SA 4.0. Lightning: contains modified EUMETSAT Meteosat data, CC BY 4.0. Snow reports: Met Office land observations, Crown copyright, CC BY-SA 4.0, gathered by `fetch_stations.py`. Coastline: Natural Earth. Font: Figtree, SIL Open Font License.

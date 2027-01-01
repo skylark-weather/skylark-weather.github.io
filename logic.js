@@ -81,6 +81,19 @@ const icy = (hs, i) => hs[i].temp <= 1 && hs.slice(Math.max(0, i - 6), i + 1).so
 const span = (list) => list.length ? `${clock(list[0].time)}${list.length > 1 ? ` to ${clock(list.at(-1).time)}` : ''}` : '';
 
 // A forecast must never say "go" while an official warning says "take care".
+// The nearest station that saw snow or sleet lately, in air like ours (so not one on a mountain top), or undefined.
+export function snowSeen(stations, place, hs, now = Date.now()) {
+  const km = (s) => Math.hypot((s.lat - place.lat) * 111, (s.lon - place.lon) * 111 * Math.cos(place.lat * Math.PI / 180));
+  return (stations ?? []).map((s) => ({ ...s, km: km(s) })).sort((a, b) => a.km - b.km)
+    .find((s) => s.km <= 45 && Math.abs(s.temp - hs[0].temp) <= 2 && now - Date.parse(s.time) < 3 * 3600e3);
+}
+export function seenSays(s) {
+  const miles = Math.round(s.km / 1.609), at = new Date(s.time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+  return `${s.what} at the ${s.name} weather station, ${miles < 2 ? 'very close by' : `about ${miles} miles away`}, at ${at}.`;
+}
+// When one has, rain up to a wet bulb of 0.75 was snow or sleet 7 times in 10 as well, in the same 400,000 reports.
+export const colder = (hs, seen) => (seen ? hs.map((h, i) => (i < 3 && h.bulb > SNOW && h.bulb <= 0.75 ? { ...h, bulb: SNOW } : h)) : hs);
+
 // The start of the hour, UK time, written as the forecast writes it.
 const slot = (time) => `${new Date(time).toLocaleString('sv-SE', { timeZone: 'Europe/London' }).slice(0, 13).replace(' ', 'T')}:00`;
 // How often it really was wet, tested on 64 past dates: 30% to 80% if it is raining already, 25% to 65% if it still has to arrive.

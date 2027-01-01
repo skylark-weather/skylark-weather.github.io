@@ -27,7 +27,9 @@ jobs:
         if: github.event_name == 'push'
       # If this fails nothing is published: the app then sees old warnings and says it could not check.
       - run: python3 fetch_warnings.py warnings.json
-      - run: mkdir site && cp *.html *.css app.js logic.js radar.js soon.js guide.js land.js hdf5.js *-LICENSE.txt manifest.json warnings.json *.png *.woff2 site/
+      # Only an extra, so a fault here must not hold back the warnings.
+      - run: timeout 90 python3 fetch_stations.py stations.json || echo '[]' > stations.json
+      - run: mkdir site && cp *.html *.css app.js logic.js radar.js soon.js guide.js land.js hdf5.js *-LICENSE.txt manifest.json warnings.json stations.json *.png *.woff2 site/
       # A new address for each version, so a browser never mixes old files with new ones.
       - run: |
           sed -i -E "s#(['\"])(\./)?([a-z0-9]+\.(js|css))\1#\1\2\3?v=${GITHUB_SHA::8}\1#g" site/*.html site/app.js site/logic.js site/radar.js site/soon.js site/guide.js

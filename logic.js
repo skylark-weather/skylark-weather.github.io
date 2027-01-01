@@ -102,11 +102,11 @@ export function sports(hs) {
 }
 
 // Snow, thunder and wind in the next 24 hours. An official warning always wins over our own estimate.
-export function risks(hs, warnings = []) {
+export function risks(hs, warnings = [], seen = false) {
   const day = hs.slice(0, 24), official = (word) => warnings.some((w) => w.title.toLowerCase().includes(word));
   const row = (name, word, likely, possible, extra = '') => {
     const at = likely ?? possible;
-    return [name, official(word) ? 'Official warning. See it first' : !at ? 'Unlikely' : `${likely ? 'Likely' : 'Possible'} ${at === day[0] ? 'now' : `from ${clock(at.time)}`}${extra}`];
+    return [name, official(word) && !(seen && at) ? `Official warning${seen ? '' : '. See it first'}` : !at ? 'Unlikely' : `${likely ? 'Likely' : 'Possible'} ${at === day[0] ? 'now' : `from ${clock(at.time)}`}${extra}`];
   };
   const snowing = (h) => h.snow > 0 || h.kind === 'snow', cm = day.reduce((a, h) => a + h.snow, 0), gust = Math.max(...day.map((h) => h.gust));
   return [

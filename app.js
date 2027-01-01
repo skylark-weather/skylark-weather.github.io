@@ -16,7 +16,7 @@ const DRAW = {
 // Everything from outside goes through esc before it reaches the page.
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const svg = (k) => `<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ${KIND[k] ? `role="img" aria-label="${KIND[k]}"` : 'aria-hidden="true"'}><path d="${DRAW[k]}"></path></svg>`;
-const list = (rows) => `<dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>`;
+const list = (rows) => `<dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${/first$/.test(b) ? `<button class="link" data-tab="warnings">${b}</button>` : esc(b)}</dd></div>`).join('')}</dl>`;
 const deg = (t) => `${Math.round(t) || 0}°`; // "|| 0" turns -0 into 0
 
 let place = null, data = null, tab = 'today', turn = 0;
@@ -55,6 +55,11 @@ function official() {
 const floodTitle = (f) => `${f.severity}: ${f.description}`;
 const floodLevel = (f) => ['red', 'amber', 'yellow'][f.severityLevel - 1];
 
+// Which of this town's warnings the person has opened on this device. A new or changed one asks again.
+const ids = (o) => [...o.here.map((w) => [w.title, w.from, w.to].join()), ...o.floods.map(floodTitle)];
+let opened = [];
+try { opened = JSON.parse(localStorage.getItem('opened')) ?? []; } catch { /* private mode: ask again next time */ }
+
 function banners(o) {
   const row = (level, title, text) => `<button class="warn ${level}" data-tab="warnings">${svg('warn')}<span><b>${esc(title)}</b>${esc(text)}</span></button>`;
   if (!data.uk) return '';
@@ -67,15 +72,16 @@ function banners(o) {
 
 function today(o) {
   const f = data.forecast, hs = hours(f), d = f.daily, c = f.current, k = kind(c.weather_code, c.wind_gusts_10m, c.is_day);
-  const sure = data.models && agreement(data.models.daily, MODELS, 0), warned = o.here.length + o.floods.length > 0;
+  const sure = data.models && agreement(data.models.daily, MODELS, 0), unseen = ids(o).some((id) => !opened.includes(id));
+  const note = ids(o).length && !unseen ? '<p class="small">There is an official warning here. These times do not allow for it.</p>' : '';
   return `${banners(o)}
 <section class="sky ${k}"><h1>${sentence(hs)}</h1>
 <div class="now"><div><span class="temp">${deg(c.temperature_2m)}</span><span>Feels like ${deg(c.apparent_temperature)}<br><span class="nowrap">High ${deg(d.temperature_2m_max[0])},</span> <span class="nowrap">low ${deg(d.temperature_2m_min[0])}</span></span></div>${svg(k)}</div>
 ${sure ? `<p class="sure"><b>${sure.word}.</b> ${sure.why}</p>` : ''}</section>
 <section class="card"><h2>Next 24 hours</h2><div class="hours" tabindex="0" role="group" aria-label="Next 24 hours, swipe sideways">${hs.slice(0, 24).map((h, i) => `<div><span class="small">${i ? clock(h.time) : 'Now'}</span><span class="blue">${svg(h.kind)}</span><b>${deg(h.temp)}</b><span class="small">${h.chance}%<br>rain</span></div>`).join('')}</div></section>
-<section class="card"><h2>Risks in the next 24 hours</h2>${list(risks(hs, o.here))}<p class="small">Our own estimate, not official warnings.</p></section>
-<div class="two"><section class="card"><h2>Do I need…</h2>${list(needs(hs))}</section><section class="card"><h2>Best time for…</h2>${list(best(hs, warned))}</section></div>
-<section class="card sport"><h2>Best time for sport</h2>${warned ? '<p>There is an official warning here. <button class="link" data-tab="warnings">See it first</button></p>' : list(sports(hs))}<p class="small">Daylight hours only. Check with your club or venue too.</p></section>
+<section class="card"><h2>Risks in the next 24 hours</h2>${list(risks(hs, o.here, !unseen))}<p class="small">Our own estimate, not official warnings.</p></section>
+<div class="two"><section class="card"><h2>Do I need…</h2>${list(needs(hs))}</section><section class="card"><h2>Best time for…</h2>${list(best(hs, unseen))}${note}</section></div>
+<section class="card sport"><h2>Best time for sport</h2>${unseen ? '<p>There is an official warning here. <button class="link" data-tab="warnings">See it first</button></p>' : list(sports(hs)) + note}<p class="small">Daylight hours only. Check with your club or venue too.</p></section>
 <details class="card"><summary>More detail</summary>${list([['Strongest gusts today', `${mph(d.wind_gusts_10m_max[0])} mph`], ['Wind today', `up to ${mph(d.wind_speed_10m_max[0])} mph`], ['Rain today', `${d.precipitation_sum[0]} mm`], ['Sunrise', d.sunrise[0].slice(11)], ['Sunset', d.sunset[0].slice(11)]])}</details>`;
 }
 
@@ -106,7 +112,8 @@ ${o.elsewhere.length ? `<details class="card"${o.here.length ? '' : ' open'}><su
     const text = place.admin1 !== 'England' ? 'We do not have flood warnings for here.' : !data.floods ? 'Could not check flood warnings. There may be some in force.' : o.floods.length ? 'Within about 6 miles:' : 'No flood warnings within about 6 miles.';
     flood = `<section class="card stack"><h2>Flooding</h2><p>${text}</p>${o.floods.map((f) => `<details class="warn ${floodLevel(f)}"><summary>${esc(floodTitle(f))}</summary>${esc(f.message)}</details>`).join('')}<p>${link(...agency)}</p></section>`;
   }
-  return `<h1>Warnings for ${esc(place.name)}</h1>${top}${flood}
+  const back = ids(o).length && data.forecast ? '<button class="pill main" data-tab="today">Got it, show best times</button>' : '';
+  return `<h1>Warnings for ${esc(place.name)}</h1>${top}${flood}${back}
 <section class="card stack"><h2>Heads-up</h2>${hints?.length ? `<ul>${hints.map((h) => `<li>${h}</li>`).join('')}</ul>` : `<p>${hints ? 'Nothing to watch out for in the next 24 hours.' : 'Could not get the forecast.'}</p>`}<p class="small">Our own hints, worked out from the forecast. Not official warnings.</p></section>`;
 }
 
@@ -122,6 +129,10 @@ function render() {
   const o = official();
   for (const b of nav.children) b.toggleAttribute('aria-current', b.dataset.tab === tab);
   if (tab === 'radar') return radar();
+  if (tab === 'warnings' && ids(o).length) {
+    opened = ids(o);
+    try { localStorage.setItem('opened', JSON.stringify(opened)); } catch { /* private mode */ }
+  }
   $('main').innerHTML = tab === 'warnings' ? warnings(o)
     : data.forecast ? (tab === 'week' ? week() : today(o))
     : `${banners(o)}<section class="card stack"><h1>Could not get the forecast</h1><p>Your internet or the forecast service may be down. Try again in a few minutes.</p><button class="pill" data-again>Try again</button></section>`;

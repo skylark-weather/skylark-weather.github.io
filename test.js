@@ -46,6 +46,9 @@ assert.equal(risk((i) => (i === 15 ? { ...rain, cape: 900 } : {})).Thunderstorms
 assert.equal(risk((i) => (i === 15 ? { ...rain, code: 95 } : {})).Thunderstorms, 'Likely from 3pm');
 assert.equal(risk(() => ({ gust: 90 }))['Strong wind'], 'Likely now, gusts to 56 mph');
 assert.equal(risk(() => ({}), [{ title: 'Yellow warning of snow, ice' }]).Snow, 'Official warning. See it first');
+const ice = [{ title: 'Yellow warning of snow, ice' }];
+assert.equal(risks(make(), ice, true)[0][1], 'Official warning'); // opened, but never "Unlikely"
+assert.equal(risks(make((i) => (i === 18 ? { ...rain, temp: 1 } : {})), ice, true)[0][1], 'Possible from 6pm');
 assert.equal(sport().Football, 'Now until 8pm');
 assert.equal(sport((i) => (i < 30 ? { ...rain, code: 95 } : {})).Fishing, 'Tomorrow, 6am to 8pm');
 assert.equal(sport(() => ({ temp: 0 })).Rugby, 'Not soon'); // frozen pitch

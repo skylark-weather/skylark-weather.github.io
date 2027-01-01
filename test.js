@@ -180,7 +180,8 @@ assert.deepEqual(fromFile('-SHSN'), st);
 assert.equal(fromFile('RASN').what, 'sleet');
 assert.deepEqual(fromFile('BLSN'), { ...st, what: null, time: '2030-01-01T11:41:00Z' });
 assert.equal(fromFile('+RA').what, null);
-const files = ['1559_a/oxford_automatic_weather_station_1.csv', '1559_a/york_automatic_weather_station_2.csv', '1659_b/york_automatic_weather_station_3.csv']; // the new hour is half there
+const file = (when, name) => `${when}/${name}_automatic_weather_station_1.csv`, early = '203001011159_203001011000_203001011059', late = '203001011259_203001011100_203001011159', minute = '203001011259_203001011158_203001011158';
+const files = [file(early, 'oxford'), file(early, 'york'), file(late, 'york'), file(minute, 'york')]; // Oxford is late, York sent an extra minute
 assert.deepEqual(JSON.parse(execFileSync('python3', ['-c', 'import json,sys; from fetch_stations import newest; print(json.dumps(newest(json.loads(sys.argv[1]))))', JSON.stringify(files)])), [files[0], files[2]]);
 const plain = { ...st, what: null, lat: 52.05 };
 assert.equal(seenSays(nearStation([plain], spot, at1, noon)), '1.0° at the Newtown weather station, about 3 miles away, at 11:40.');

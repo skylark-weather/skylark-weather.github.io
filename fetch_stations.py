@@ -34,8 +34,9 @@ def report(text):
 
 
 def newest(files):
-    """Each station's newest file. The hours arrive bit by bit, so the newest hour alone may hold only a few stations."""
-    return list({f.split("/")[1].split("_automatic_")[0]: f for f in sorted(files)}.values())
+    """Each station's newest full hour. Names start published_from_to, and some stations also send a one-minute file later."""
+    in_order = sorted(files, key=lambda f: (f[:12], -int(f[13:25])))
+    return list({f.split("/")[1].split("_automatic_")[0]: f for f in in_order}.values())
 
 
 def recent():

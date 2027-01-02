@@ -7,6 +7,8 @@ import { device } from './guide.js';
 import { CROP, keys, pixel, rainAt, zoom, bolts, nearby, newest, steps } from './radar.js';
 
 // 48 hours from midnight; "now" is 9am. Each test changes only the hours it cares about.
+// The service gives these for the hour before each time.
+const BEFORE = ['precipitation_probability', 'precipitation', 'weather_code', 'wind_gusts_10m', 'snowfall'];
 const make = (change = () => ({})) => {
   const h = { time: [], temperature_2m: [], apparent_temperature: [], precipitation_probability: [], precipitation: [], weather_code: [], wind_gusts_10m: [], uv_index: [], snowfall: [], cape: [], is_day: [] };
   for (let i = 0; i < 48; i++) {
@@ -15,6 +17,7 @@ const make = (change = () => ({})) => {
     h.temperature_2m.push(x.temp); h.apparent_temperature.push(x.temp); h.precipitation_probability.push(x.chance); h.precipitation.push(x.mm);
     h.weather_code.push(x.code); h.wind_gusts_10m.push(x.gust); h.uv_index.push(x.uv); h.snowfall.push(x.snow ?? 0); h.cape.push(x.cape ?? 0); h.is_day.push(+(i % 24 >= 6 && i % 24 < 20));
   }
+  for (const k of BEFORE) h[k].unshift(h[k][0]);
   return hours({ hourly: h, current: { time: '2030-06-01T09:15' } });
 };
 const rain = { mm: 1, chance: 90, code: 61 };
@@ -42,7 +45,7 @@ assert.equal(Object.fromEntries(best(make(), true)).Driving, 'See the warning fi
 assert.deepEqual(Object.fromEntries(needs(make((i) => ({ ...rain, gust: 80 })))), { Coat: 'Yes, waterproof', Umbrella: 'No, too windy', 'Sun cream': 'No', 'Ice scraper': 'No' });
 const risk = (change, w) => Object.fromEntries(risks(make(change), w)), sport = (change) => Object.fromEntries(sports(make(change)));
 assert.deepEqual(risk(), { Snow: 'Unlikely', Thunderstorms: 'Unlikely', 'Strong wind': 'Unlikely' });
-assert.equal(risk((i) => (i >= 18 && i < 22 ? { ...rain, code: 73, snow: 0.7, temp: 0 } : {})).Snow, 'Likely from 6pm, about 3 cm if it settles');
+assert.equal(risk((i) => (i >= 18 && i < 22 ? { ...rain, code: 73, snow: 0.7, temp: 0 } : {})).Snow, 'Likely from 6pm, up to 3 cm may settle');
 assert.equal(risk((i) => (i === 18 ? { ...rain, temp: 1 } : {})).Snow, 'Possible from 6pm');
 assert.equal(risk((i) => (i === 15 ? { ...rain, cape: 900 } : {})).Thunderstorms, 'Possible from 3pm');
 assert.equal(risk((i) => (i === 15 ? { ...rain, code: 95 } : {})).Thunderstorms, 'Likely from 3pm');
@@ -106,14 +109,17 @@ const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
 assert.deepEqual([device(MAC, 5), device('iPhone', 5), device('Linux; Android 15', 5), device('Windows NT 10.0', 10), device(MAC, 0)],
   ['iPhone or iPad', 'iPhone or iPad', 'Android', 'Windows', 'Windows']);
 // a day of the week: what most of it is like, not its worst hour
-const dayWith = (chance, mm, change = () => ({})) => {
+const dayWith = (chance, mm, change = () => ({}), i = 0) => {
   const all = [...Array(24).keys()].map((i) => ({ code: 3, snow: 0, gust: 10, ...change(i) }));
-  return dayOf({ daily: { time: ['2030-01-06'], precipitation_probability_max: [chance], precipitation_sum: [mm], wind_gusts_10m_max: [Math.max(...all.map((x) => x.gust))] },
-    hourly: { time: all.map((_, i) => `2030-01-06T${String(i).padStart(2, '0')}:00`), snowfall: all.map((x) => x.snow), weather_code: all.map((x) => x.code), wind_gusts_10m: all.map((x) => x.gust), is_day: all.map((_, i) => +(i > 7 && i < 16)) } }, 0);
+  const f = { daily: { time: Array(7).fill('2030-01-06'), precipitation_probability_max: Array(7).fill(chance), precipitation_sum: Array(7).fill(mm), wind_gusts_10m_max: Array(7).fill(Math.max(...all.map((x) => x.gust))) },
+    hourly: { time: all.map((_, i) => `2030-01-06T${String(i).padStart(2, '0')}:00`), snowfall: all.map((x) => x.snow), weather_code: all.map((x) => x.code), wind_gusts_10m: all.map((x) => x.gust), is_day: all.map((_, i) => +(i > 7 && i < 16)) } };
+  for (const k of ['weather_code', 'wind_gusts_10m', 'snowfall']) f.hourly[k].unshift(f.hourly[k][0]);
+  return dayOf(f, i);
 };
 assert.deepEqual(dayWith(4, 0.3, (i) => (i === 9 ? { code: 51 } : {})), { kind: 'cloud', text: 'Cloudy. 4% chance of rain, less than 1 mm.' });
 assert.deepEqual(dayWith(45, 1.95, (i) => (i === 17 ? { code: 73, snow: 0.32 } : i > 18 ? { code: 51 } : {})), { kind: 'rain', text: 'Rain possible. 45% chance of rain or snow, about 2 mm. A little snow possible around 5pm.' });
-assert.deepEqual(dayWith(80, 4, (i) => (i > 9 && i < 14 ? { code: 73, snow: 0.7 } : {})), { kind: 'snow', text: 'Snow. 80% chance of rain or snow, about 4 mm. Snow possible from 10am, about 3 cm if it settles.' });
+assert.deepEqual(dayWith(80, 4, (i) => (i > 9 && i < 14 ? { code: 73, snow: 0.7 } : {})), { kind: 'snow', text: 'Snow. 80% chance of rain or snow, about 4 mm. Snow possible from 10am, up to 3 cm may settle.' });
+assert.match(dayWith(80, 4, (i) => (i > 9 && i < 14 ? { code: 73, snow: 0.7 } : {}), 3).text, /from 10am, but it is too early to say how much\.$/);
 assert.equal(dayWith(0, 0, () => ({ code: 0 })).text, 'Sunny. 0% chance of rain.');
 assert.equal(dayWith(10, 0, () => ({ gust: 70 })).kind, 'wind');
 
@@ -128,7 +134,7 @@ assert.equal(heading(new Float32Array(1725 * 2175).fill(-1), town, move, 0), nul
 const coming = (from) => Array.from({ length: 9 }, (_, i) => ({ time: Date.UTC(2030, 5, 1, 8, i * 15), share: i * 15 >= from ? 0.9 : 0, rate: 1 }));
 const cold = make(() => ({ temp: 0 })), seen = addRadar(cold, coming(60));
 assert.deepEqual(seen.slice(0, 4).map((h) => h.chance), [0, 60, 60, 0]);
-assert.equal(risks(seen)[0][1], 'Likely from 10am, about 1 cm if it settles');
+assert.equal(risks(seen)[0][1], 'Likely from 10am, little or none may settle');
 assert.equal(radarSays(cold, coming(60)), 'Snow or sleet heading this way. It may arrive around 10:00.');
 assert.equal(addRadar(make(), coming(60))[1].kind, 'rain');
 assert.equal(radarSays(make(), coming(0)), 'Rain here now.');
@@ -164,6 +170,11 @@ assert.deepEqual(nearTowns(towns, { lat: 48.85, lon: 2.35 }), []); // Paris
 const named = (country_code, latitude) => ({ country_code, latitude, longitude: -1 });
 assert.equal(sameTown([named('US', 52), named('GB', 55), named('GB', 52.01)], { lat: 52, lon: -1 }).latitude, 52.01);
 assert.equal(sameTown(undefined, { lat: 52, lon: -1 }), undefined);
+
+// nothing at all on the radar here: this hour is not called wet, and the next hour is left alone
+const none = addRadar(make(() => rain), coming(0).map((s) => ({ ...s, share: 0 })));
+assert.deepEqual([none[0].wet, none[0].kind, none[0].chance, none[1].wet, none[1].kind], [false, 'cloud', 30, true, 'rain']);
+assert.equal(addRadar(make(() => rain), null)[0].wet, true);
 
 // snow seen at a public station
 const noon = Date.UTC(2030, 0, 1, 12), spot = { lat: 52, lon: -1 }, at1 = make(() => ({ ...rain, temp: 0.7 }));
